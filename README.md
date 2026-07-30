@@ -1,4 +1,105 @@
 [![CI via GitHub Actions](https://github.com/dankogai/swift-critbittree/actions/workflows/swift.yml/badge.svg)](https://github.com/dankogai/swift-critbittree/actions/workflows/swift.yml)
 
 # swift-critbittree
-Crit-Bit Tree in Swift
+
+[Crit-bit tree] in Swift — `CBTSet` and `CBTDictionary`, drop-in analogues of `Set` and `Dictionary` that keep their elements in sorted order.
+
+[Crit-bit tree]: https://cr.yp.to/critbit.html
+
+## Synopsis
+
+```swift
+import CritBitTree
+
+var set: CBTSet<String> = ["swift", "critbit", "tree"]
+set.insert("banana")
+set.contains("swift")   // true
+Array(set)              // ["banana", "critbit", "swift", "tree"] — always sorted
+
+var freq = CBTDictionary<Substring, Int>()
+for word in "to be or not to be".split(separator: " ") {
+    freq[word, default: 0] += 1
+}
+print(freq)             // ["be": 2, "not": 1, "or": 1, "to": 2]
+```
+
+## Description
+
+A crit-bit tree is a binary trie in which every internal node records only the position of the *critical bit* — the first bit at which its two subtrees differ — and every key lives in a leaf.  It was popularized by [D. J. Bernstein][Crit-bit tree]; see also [Adam Langley's annotated implementation][critbit.pdf] and [Nim's critbits module][nim-critbits].
+
+[critbit.pdf]: https://www.imperialviolet.org/binary/critbit.pdf
+[nim-critbits]: https://nim-lang.org/docs/critbits.html
+
+Properties that fall out of the structure:
+
+- **Fast, comparison-free operations** — membership, insertion, and removal walk one node per critical bit, testing a single bit at each step: O(k) where k is the key length in bits, independent of the number of elements.
+- **Sorted iteration** — in-order traversal yields keys in ascending bit-lexicographic order, for free.
+- **Canonical shape** — the tree's structure depends only on the set of keys, never on insertion order, which makes equality a simple parallel traversal.
+- **Compact** — n keys need exactly n − 1 internal nodes.
+
+This package implements the tree as a persistent (path-copying) data structure, so `CBTSet` and `CBTDictionary` are value types with the same copy-on-assignment behavior as `Set` and `Dictionary`, sharing structure between copies.
+
+### Types
+
+| Type | Analogue of | Conforms to |
+|------|-------------|-------------|
+| `CBTSet<Element>` | `Set` | `SetAlgebra`, `Sequence`, `Hashable`*, `Codable`* |
+| `CBTDictionary<Key, Value>` | `Dictionary` | `Sequence`, `ExpressibleByDictionaryLiteral`, `Equatable`*, `Hashable`*, `Codable`* |
+
+\* conditionally, like their standard-library counterparts.
+
+Set elements and dictionary keys must conform to `CritBitAvailable`:
+
+```swift
+public protocol CritBitAvailable: Equatable {
+    /// Position of the first differing bit, MSB-first, or nil if equal.
+    static func critbitAt(_ lhs: Self, _ rhs: Self) -> Int?
+    /// Whether the bit at `position` is set, in the same numbering.
+    func critbit(at position: Int) -> Bool
+}
+```
+
+Conformances are provided for `String`, `Substring`, and all ten standard fixed-width integer types.  Default implementations cover any `StringProtocol` or `FixedWidthInteger` type, so conforming another such type is one line:
+
+```swift
+extension UInt128: CritBitAvailable {}
+```
+
+### Differences from Set and Dictionary
+
+Both are inherent to the data structure and can be a feature:
+
+- Iteration order is deterministic: ascending bit-lexicographic order.  For strings this is UTF-8 byte order; for unsigned integers, numeric order; for signed integers, negative values follow non-negative ones (bit 0 is the sign bit).
+- Identity is bitwise: two `String` keys are the same key iff their UTF-8 bytes are equal, so canonically equivalent but differently composed strings (e.g. precomposed vs. decomposed `"é"`) are distinct.  Relatedly, strings containing `U+0000` are not distinguishable from their truncations — the same limitation as the C original's NUL-terminated keys.
+
+## Usage
+
+### Swift Package Manager
+
+Add to your `Package.swift`:
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/dankogai/swift-critbittree.git", branch: "main"),
+],
+```
+
+and `"CritBitTree"` to your target's dependencies.  In Xcode: *File → Add Package Dependencies…* with the URL above.
+
+### Build and test
+
+```sh
+swift build
+```
+
+```sh
+swift test
+```
+
+### Playground
+
+Open `macOS.playground` in Xcode (with the package checked out) to try the API interactively.
+
+## License
+
+[MIT](LICENSE). © 2026 Dan Kogai.
