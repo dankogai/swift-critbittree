@@ -5,4 +5,309 @@
 //  Created by Dan Kogai on 2026-07-31.
 //
 
-import Foundation
+/// A dictionary backed by a crit-bit tree.
+///
+/// `CBTDictionary` offers the same API as `Dictionary`, with the same
+/// differences from the built-in type as ``CBTSet``:
+///
+/// - Iteration is deterministic, in ascending bit-lexicographic key order.
+/// - Key identity is bitwise (`Key.critbitAt` finds no differing bit),
+///   which for `String` keys is UTF-8 byte equality.
+///
+/// Only the key is constrained (to `CritBitAvailable`); values can be of
+/// any type, just like `Dictionary`.
+public struct CBTDictionary<Key: CritBitAvailable, Value> {
+    public typealias Element = (key: Key, value: Value)
+    indirect enum Node {
+        case leaf(Key, Value)
+        /// critbit position, subtree with that bit clear, subtree with it set
+        case branch(Int, Node, Node)
+    }
+    var root: Node? = nil
+    public private(set) var count: Int = 0
+    public init() {}
+}
+
+extension CBTDictionary.Node {
+    /// The leaf reached by choosing the direction of `key`'s bit at every
+    /// branch.  If `key` is present, this finds its leaf.
+    func nearestLeaf(to key: Key) -> CBTDictionary<Key, Value>.Element {
+        switch self {
+        case .leaf(let k, let v): return (k, v)
+        case .branch(let c, let l, let r):
+            return (key.critbit(at: c) ? r : l).nearestLeaf(to: key)
+        }
+    }
+    /// The leftmost leaf: the entry with the minimum key.
+    var firstLeaf: CBTDictionary<Key, Value>.Element {
+        switch self {
+        case .leaf(let k, let v): return (k, v)
+        case .branch(_, let l, _): return l.firstLeaf
+        }
+    }
+    /// Splices a new leaf into the tree; `cb` is the critical bit between
+    /// `key` and its nearest leaf's key.  The new branch belongs just
+    /// above the first node whose critbit exceeds `cb`.
+    func inserting(_ key: Key, _ value: Value, at cb: Int) -> Self {
+        switch self {
+        case .branch(let c, let l, let r) where c < cb:
+            return key.critbit(at: c)
+                ? .branch(c, l, r.inserting(key, value, at: cb))
+                : .branch(c, l.inserting(key, value, at: cb), r)
+        default:
+            return key.critbit(at: cb)
+                ? .branch(cb, self, .leaf(key, value))
+                : .branch(cb, .leaf(key, value), self)
+        }
+    }
+    /// Replaces the value of the nearest leaf to `key`.  Only valid when
+    /// that leaf's key is already known to be a bitwise match.
+    func updatingNearestLeaf(to value: Value, for key: Key) -> Self {
+        switch self {
+        case .leaf(let k, _): return .leaf(k, value)
+        case .branch(let c, let l, let r):
+            return key.critbit(at: c)
+                ? .branch(c, l, r.updatingNearestLeaf(to: value, for: key))
+                : .branch(c, l.updatingNearestLeaf(to: value, for: key), r)
+        }
+    }
+    /// Removes `key`'s leaf if present; a branch whose child collapses is
+    /// replaced by its other child.
+    func removing(_ key: Key) -> (node: Self?, removed: Value?) {
+        switch self {
+        case .leaf(let k, let v):
+            return Key.critbitAt(k, key) == nil ? (nil, v) : (self, nil)
+        case .branch(let c, let l, let r):
+            if key.critbit(at: c) {
+                let (node, removed) = r.removing(key)
+                guard removed != nil else { return (self, nil) }
+                return (node.map { .branch(c, l, $0) } ?? l, removed)
+            } else {
+                let (node, removed) = l.removing(key)
+                guard removed != nil else { return (self, nil) }
+                return (node.map { .branch(c, $0, r) } ?? r, removed)
+            }
+        }
+    }
+    /// Transforms every value while sharing the tree shape — the result
+    /// has identical structure, so this is O(n) with no re-insertion.
+    func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> CBTDictionary<Key, T>.Node {
+        switch self {
+        case .leaf(let k, let v): return .leaf(k, try transform(v))
+        case .branch(let c, let l, let r):
+            return .branch(c, try l.mapValues(transform), try r.mapValues(transform))
+        }
+    }
+}
+
+extension CBTDictionary: Sequence {
+    public struct Iterator: IteratorProtocol {
+        var stack: [CBTDictionary.Node]
+        public mutating func next() -> Element? {
+            while let node = stack.popLast() {
+                switch node {
+                case .leaf(let k, let v): return (k, v)
+                case .branch(_, let l, let r):
+                    stack.append(r)
+                    stack.append(l)
+                }
+            }
+            return nil
+        }
+    }
+    public func makeIterator() -> Iterator {
+        Iterator(stack: root.map { [$0] } ?? [])
+    }
+    public var underestimatedCount: Int { count }
+}
+
+extension CBTDictionary {
+    public var isEmpty: Bool { root == nil }
+    /// The entry with the minimum key (in bit-lexicographic order).
+    public var first: Element? { root?.firstLeaf }
+    /// The keys, in ascending bit-lexicographic order.
+    public var keys: some Sequence<Key> { lazy.map(\.key) }
+    /// The values, in ascending bit-lexicographic order of their keys.
+    public var values: some Sequence<Value> { lazy.map(\.value) }
+
+    public subscript(key: Key) -> Value? {
+        get {
+            guard let root else { return nil }
+            let nearest = root.nearestLeaf(to: key)
+            return Key.critbitAt(key, nearest.key) == nil ? nearest.value : nil
+        }
+        set {
+            if let newValue {
+                updateValue(newValue, forKey: key)
+            } else {
+                removeValue(forKey: key)
+            }
+        }
+    }
+    public subscript(key: Key, default defaultValue: @autoclosure () -> Value) -> Value {
+        get { self[key] ?? defaultValue() }
+        set { self[key] = newValue }
+    }
+
+    @discardableResult
+    public mutating func updateValue(_ value: Value, forKey key: Key) -> Value? {
+        guard let root else {
+            self.root = .leaf(key, value)
+            count = 1
+            return nil
+        }
+        let nearest = root.nearestLeaf(to: key)
+        guard let cb = Key.critbitAt(key, nearest.key) else {
+            self.root = root.updatingNearestLeaf(to: value, for: key)
+            return nearest.value
+        }
+        self.root = root.inserting(key, value, at: cb)
+        count += 1
+        return nil
+    }
+    @discardableResult
+    public mutating func removeValue(forKey key: Key) -> Value? {
+        guard let root else { return nil }
+        let (node, removed) = root.removing(key)
+        if removed != nil {
+            self.root = node
+            count -= 1
+        }
+        return removed
+    }
+    public mutating func removeAll() {
+        root = nil
+        count = 0
+    }
+
+    public init<S: Sequence>(uniqueKeysWithValues keysAndValues: S) where S.Element == (Key, Value) {
+        self.init()
+        for (k, v) in keysAndValues {
+            precondition(updateValue(v, forKey: k) == nil,
+                         "Sequence contains duplicate keys")
+        }
+    }
+    public init<S: Sequence>(
+        _ keysAndValues: S, uniquingKeysWith combine: (Value, Value) throws -> Value
+    ) rethrows where S.Element == (Key, Value) {
+        self.init()
+        try merge(keysAndValues, uniquingKeysWith: combine)
+    }
+
+    public mutating func merge<S: Sequence>(
+        _ other: S, uniquingKeysWith combine: (Value, Value) throws -> Value
+    ) rethrows where S.Element == (Key, Value) {
+        for (k, v) in other {
+            if let existing = self[k] {
+                self[k] = try combine(existing, v)
+            } else {
+                self[k] = v
+            }
+        }
+    }
+    public mutating func merge(
+        _ other: CBTDictionary, uniquingKeysWith combine: (Value, Value) throws -> Value
+    ) rethrows {
+        try merge(other.lazy.map { ($0.key, $0.value) }, uniquingKeysWith: combine)
+    }
+    public func merging<S: Sequence>(
+        _ other: S, uniquingKeysWith combine: (Value, Value) throws -> Value
+    ) rethrows -> CBTDictionary where S.Element == (Key, Value) {
+        var result = self
+        try result.merge(other, uniquingKeysWith: combine)
+        return result
+    }
+    public func merging(
+        _ other: CBTDictionary, uniquingKeysWith combine: (Value, Value) throws -> Value
+    ) rethrows -> CBTDictionary {
+        var result = self
+        try result.merge(other, uniquingKeysWith: combine)
+        return result
+    }
+
+    public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> CBTDictionary<Key, T> {
+        var result = CBTDictionary<Key, T>()
+        result.root = try root?.mapValues(transform)
+        result.count = count
+        return result
+    }
+    public func compactMapValues<T>(_ transform: (Value) throws -> T?) rethrows -> CBTDictionary<Key, T> {
+        var result = CBTDictionary<Key, T>()
+        for (k, v) in self {
+            if let t = try transform(v) { result[k] = t }
+        }
+        return result
+    }
+    public func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> CBTDictionary {
+        var result = CBTDictionary()
+        for element in self where try isIncluded(element) {
+            result[element.key] = element.value
+        }
+        return result
+    }
+}
+
+extension CBTDictionary: ExpressibleByDictionaryLiteral {
+    public init(dictionaryLiteral elements: (Key, Value)...) {
+        self.init(uniqueKeysWithValues: elements)
+    }
+}
+
+extension CBTDictionary: Equatable where Value: Equatable {
+    /// Tree shape is canonical for a key set, so equal dictionaries
+    /// traverse in the same order and compare entry by entry.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.count == rhs.count
+            && zip(lhs, rhs).allSatisfy {
+                Key.critbitAt($0.key, $1.key) == nil && $0.value == $1.value
+            }
+    }
+}
+
+extension CBTDictionary: Hashable where Key: Hashable, Value: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(count)
+        for (k, v) in self {
+            hasher.combine(k)
+            hasher.combine(v)
+        }
+    }
+}
+
+extension CBTDictionary: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        isEmpty ? "[:]" : "[" + map {
+            "\(String(reflecting: $0.key)): \(String(reflecting: $0.value))"
+        }.joined(separator: ", ") + "]"
+    }
+    public var debugDescription: String { "CBTDictionary(\(description))" }
+}
+
+extension CBTDictionary: Encodable where Key: Encodable, Value: Encodable {
+    /// Encoded as an unkeyed container of alternating keys and values,
+    /// the same shape `Dictionary` uses for non-`String`/`Int` keys.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.unkeyedContainer()
+        for (k, v) in self {
+            try container.encode(k)
+            try container.encode(v)
+        }
+    }
+}
+
+extension CBTDictionary: Decodable where Key: Decodable, Value: Decodable {
+    public init(from decoder: Decoder) throws {
+        self.init()
+        var container = try decoder.unkeyedContainer()
+        while !container.isAtEnd {
+            let k = try container.decode(Key.self)
+            guard !container.isAtEnd else {
+                throw DecodingError.dataCorrupted(DecodingError.Context(
+                    codingPath: container.codingPath,
+                    debugDescription: "Odd number of elements: missing value for last key"
+                ))
+            }
+            self[k] = try container.decode(Value.self)
+        }
+    }
+}
