@@ -5,4 +5,229 @@
 //  Created by Dan Kogai on 2026-07-31.
 //
 
-import Foundation
+/// A set backed by a crit-bit tree.
+///
+/// `CBTSet` offers the same API as `Set` via `SetAlgebra` and `Sequence`,
+/// with two behavioral differences:
+///
+/// - Iteration order is deterministic: elements come out in ascending
+///   bit-lexicographic order (sorted order for strings and unsigned
+///   integers; for signed integers, negative values follow non-negative
+///   ones because bit 0 is the sign bit).
+/// - Member identity is bitwise — two elements are the same member iff
+///   `Element.critbitAt` finds no differing bit.  For `String` this is
+///   UTF-8 byte equality, which is finer-grained than `==` (canonically
+///   equivalent but differently composed strings are distinct members).
+public struct CBTSet<Element: CritBitAvailable> {
+    indirect enum Node {
+        case leaf(Element)
+        /// critbit position, subtree with that bit clear, subtree with it set
+        case branch(Int, Node, Node)
+    }
+    var root: Node? = nil
+    public private(set) var count: Int = 0
+    public init() {}
+}
+
+extension CBTSet.Node {
+    /// The leaf reached by choosing the direction of `key`'s bit at every
+    /// branch.  If `key` is a member, this finds it; the walk never
+    /// compares whole keys, only single bits.
+    func nearestLeaf(to key: Element) -> Element {
+        switch self {
+        case .leaf(let e): return e
+        case .branch(let c, let l, let r):
+            return (key.critbit(at: c) ? r : l).nearestLeaf(to: key)
+        }
+    }
+    /// The leftmost leaf: the minimum element of the subtree.
+    var firstLeaf: Element {
+        switch self {
+        case .leaf(let e): return e
+        case .branch(_, let l, _): return l.firstLeaf
+        }
+    }
+    /// Splices a new leaf for `key` into the tree, where `cb` is the
+    /// critical bit between `key` and its nearest leaf.  Because critbit
+    /// positions strictly increase along any root-to-leaf path, the new
+    /// branch belongs just above the first node whose critbit exceeds `cb`.
+    func inserting(_ key: Element, at cb: Int) -> Self {
+        switch self {
+        case .branch(let c, let l, let r) where c < cb:
+            return key.critbit(at: c)
+                ? .branch(c, l, r.inserting(key, at: cb))
+                : .branch(c, l.inserting(key, at: cb), r)
+        default:
+            return key.critbit(at: cb)
+                ? .branch(cb, self, .leaf(key))
+                : .branch(cb, .leaf(key), self)
+        }
+    }
+    /// Replaces the nearest leaf to `key` with `key`.  Only valid when
+    /// that leaf is already known to be a bitwise match.
+    func replacingNearestLeaf(with key: Element) -> Self {
+        switch self {
+        case .leaf: return .leaf(key)
+        case .branch(let c, let l, let r):
+            return key.critbit(at: c)
+                ? .branch(c, l, r.replacingNearestLeaf(with: key))
+                : .branch(c, l.replacingNearestLeaf(with: key), r)
+        }
+    }
+    /// Removes `key` if present.  A branch whose child collapses is
+    /// replaced by its other child, so no single-child branches remain.
+    func removing(_ key: Element) -> (node: Self?, removed: Element?) {
+        switch self {
+        case .leaf(let e):
+            return Element.critbitAt(e, key) == nil ? (nil, e) : (self, nil)
+        case .branch(let c, let l, let r):
+            if key.critbit(at: c) {
+                let (node, removed) = r.removing(key)
+                guard removed != nil else { return (self, nil) }
+                return (node.map { .branch(c, l, $0) } ?? l, removed)
+            } else {
+                let (node, removed) = l.removing(key)
+                guard removed != nil else { return (self, nil) }
+                return (node.map { .branch(c, $0, r) } ?? r, removed)
+            }
+        }
+    }
+}
+
+extension CBTSet: Sequence {
+    public struct Iterator: IteratorProtocol {
+        var stack: [CBTSet.Node]
+        public mutating func next() -> Element? {
+            while let node = stack.popLast() {
+                switch node {
+                case .leaf(let e): return e
+                case .branch(_, let l, let r):
+                    stack.append(r)
+                    stack.append(l)
+                }
+            }
+            return nil
+        }
+    }
+    public func makeIterator() -> Iterator {
+        Iterator(stack: root.map { [$0] } ?? [])
+    }
+    public var underestimatedCount: Int { count }
+}
+
+extension CBTSet: SetAlgebra {
+    public var isEmpty: Bool { root == nil }
+    /// The minimum element (in bit-lexicographic order), or `nil` if empty.
+    public var first: Element? { root?.firstLeaf }
+
+    public func contains(_ member: Element) -> Bool {
+        guard let root else { return false }
+        return Element.critbitAt(member, root.nearestLeaf(to: member)) == nil
+    }
+    @discardableResult
+    public mutating func insert(_ newMember: Element) -> (inserted: Bool, memberAfterInsert: Element) {
+        guard let root else {
+            self.root = .leaf(newMember)
+            count = 1
+            return (true, newMember)
+        }
+        let nearest = root.nearestLeaf(to: newMember)
+        guard let cb = Element.critbitAt(newMember, nearest) else {
+            return (false, nearest)
+        }
+        self.root = root.inserting(newMember, at: cb)
+        count += 1
+        return (true, newMember)
+    }
+    @discardableResult
+    public mutating func update(with newMember: Element) -> Element? {
+        guard let root else {
+            self.root = .leaf(newMember)
+            count = 1
+            return nil
+        }
+        let nearest = root.nearestLeaf(to: newMember)
+        guard let cb = Element.critbitAt(newMember, nearest) else {
+            self.root = root.replacingNearestLeaf(with: newMember)
+            return nearest
+        }
+        self.root = root.inserting(newMember, at: cb)
+        count += 1
+        return nil
+    }
+    @discardableResult
+    public mutating func remove(_ member: Element) -> Element? {
+        guard let root else { return nil }
+        let (node, removed) = root.removing(member)
+        if removed != nil {
+            self.root = node
+            count -= 1
+        }
+        return removed
+    }
+
+    public func union(_ other: Self) -> Self {
+        var result = self
+        result.formUnion(other)
+        return result
+    }
+    public mutating func formUnion(_ other: Self) {
+        for e in other { insert(e) }
+    }
+    public func intersection(_ other: Self) -> Self {
+        var result = Self()
+        for e in self where other.contains(e) { result.insert(e) }
+        return result
+    }
+    public mutating func formIntersection(_ other: Self) {
+        self = intersection(other)
+    }
+    public func symmetricDifference(_ other: Self) -> Self {
+        var result = Self()
+        for e in self where !other.contains(e) { result.insert(e) }
+        for e in other where !self.contains(e) { result.insert(e) }
+        return result
+    }
+    public mutating func formSymmetricDifference(_ other: Self) {
+        self = symmetricDifference(other)
+    }
+
+    /// Two sets are equal iff they contain the same members.  A crit-bit
+    /// tree's shape is canonical for its key set, so both traversals are
+    /// in the same order and can be compared element by element.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.count == rhs.count
+            && zip(lhs, rhs).allSatisfy { Element.critbitAt($0, $1) == nil }
+    }
+}
+
+extension CBTSet: Hashable where Element: Hashable {
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(count)
+        for e in self { hasher.combine(e) }
+    }
+}
+
+extension CBTSet: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        "[" + self.map { String(reflecting: $0) }.joined(separator: ", ") + "]"
+    }
+    public var debugDescription: String { "CBTSet(\(description))" }
+}
+
+extension CBTSet: Encodable where Element: Encodable {
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.unkeyedContainer()
+        for e in self { try container.encode(e) }
+    }
+}
+
+extension CBTSet: Decodable where Element: Decodable {
+    public init(from decoder: Decoder) throws {
+        self.init()
+        var container = try decoder.unkeyedContainer()
+        while !container.isAtEnd {
+            insert(try container.decode(Element.self))
+        }
+    }
+}

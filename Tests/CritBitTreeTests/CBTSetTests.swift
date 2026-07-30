@@ -8,8 +8,100 @@
 import Testing
 @testable import CritBitTree
 
-@Test func cbtsetExample() async throws {
-    // Write your test here and use APIs like `#expect(...)` to check expected conditions.
-    // Swift Testing Documentation
-    // https://developer.apple.com/documentation/testing
+@Test func cbtsetBasicOperations() async throws {
+    var s = CBTSet<String>()
+    #expect(s.isEmpty)
+    #expect(s.count == 0)
+    #expect(!s.contains("apple"))
+    #expect(s.insert("apple") == (true, "apple"))
+    #expect(s.insert("apple") == (false, "apple"))
+    s.insert("banana")
+    s.insert("cherry")
+    #expect(s.count == 3)
+    #expect(s.contains("banana"))
+    #expect(s.remove("banana") == "banana")
+    #expect(s.remove("banana") == nil)
+    #expect(!s.contains("banana"))
+    #expect(s.count == 2)
+    #expect(s.update(with: "date") == nil)      // absent: inserted
+    #expect(s.update(with: "date") == "date")   // present: replaced
+    #expect(s.count == 3)
+}
+
+@Test func cbtsetIteratesSorted() async throws {
+    let words = ["banana", "apple", "cherry", "app", "applesauce", "fig", "date"]
+    let s = CBTSet(words)
+    #expect(Array(s) == words.sorted())
+    #expect(s.first == "app")
+    // duplicates in the source collapse
+    let t = CBTSet([3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5])
+    #expect(t.count == 7)
+    #expect(Array(t) == [1, 2, 3, 4, 5, 6, 9])
+}
+
+@Test func cbtsetAlgebra() async throws {
+    let odds: CBTSet<Int> = [1, 3, 5, 7, 9]
+    let primes: CBTSet<Int> = [2, 3, 5, 7]
+    #expect(Array(odds.union(primes)) == [1, 2, 3, 5, 7, 9])
+    #expect(Array(odds.intersection(primes)) == [3, 5, 7])
+    #expect(Array(odds.symmetricDifference(primes)) == [1, 2, 9])
+    #expect(Array(odds.subtracting(primes)) == [1, 9])
+    #expect(CBTSet([3, 5]).isSubset(of: odds))
+    #expect(odds.isSuperset(of: [3, 5]))
+    #expect(odds.isStrictSubset(of: [1, 3, 5, 7, 9, 11]))
+    #expect(odds.isDisjoint(with: [2, 4]))
+    #expect(!odds.isDisjoint(with: primes))
+}
+
+@Test func cbtsetEquatableHashable() async throws {
+    var a: CBTSet<String> = ["x", "y", "z"]
+    let b: CBTSet<String> = ["z", "y", "x"]
+    #expect(a == b)
+    a.remove("y")
+    #expect(a != b)
+    #expect(Set([b, ["x", "y", "z"]]).count == 1)
+}
+
+@Test func cbtsetValueSemantics() async throws {
+    var a: CBTSet<Int> = [1, 2, 3]
+    let b = a
+    a.insert(4)
+    a.remove(1)
+    #expect(Array(a) == [2, 3, 4])
+    #expect(Array(b) == [1, 2, 3])
+}
+
+@Test func cbtsetSignedIntegers() async throws {
+    let s: CBTSet<Int> = [-2, 1, -1, 0]
+    #expect(s.count == 4)
+    #expect(s.contains(-2) && s.contains(1))
+    // bit-pattern order: non-negatives first, then negatives
+    #expect(Array(s) == [0, 1, -2, -1])
+}
+
+/// Randomized ops on CBTSet<UInt8> mirrored against Set<UInt8>.
+/// The narrow element type forces plenty of collisions, exercising both
+/// the "already present" and deep-removal paths.  The generator is a
+/// fixed-seed LCG so the test is deterministic.
+@Test func cbtsetMirrorsSet() async throws {
+    var state: UInt64 = 0x2545_F491_4F6C_DD1D
+    func rand() -> UInt8 {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return UInt8(truncatingIfNeeded: state >> 33)
+    }
+    var cbt = CBTSet<UInt8>()
+    var mirror = Set<UInt8>()
+    for _ in 0..<2000 {
+        let v = rand()
+        if rand() & 1 == 0 {
+            let (inserted, member) = cbt.insert(v)
+            let (expected, expectedMember) = mirror.insert(v)
+            #expect(inserted == expected && member == expectedMember)
+        } else {
+            #expect(cbt.remove(v) == mirror.remove(v))
+        }
+        #expect(cbt.count == mirror.count)
+    }
+    #expect(Array(cbt) == mirror.sorted())
+    #expect(cbt == CBTSet(mirror))
 }

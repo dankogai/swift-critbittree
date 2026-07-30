@@ -10,6 +10,10 @@ public protocol CritBitAvailable : Equatable {
     /// `lhs` and `rhs` differ, counting from the most significant bit
     /// (position 0) — or `nil` if the two values are equal.
     static func critbitAt(_ lhs:Self, _ rhs:Self)->Int?
+    /// Returns `true` if the bit at `position` is set, using the same
+    /// MSB-first numbering as `critbitAt`.  Positions beyond the value's
+    /// width read as `false` (zero padding).
+    func critbit(at position: Int) -> Bool
 }
 
 extension CritBitAvailable where Self: StringProtocol {
@@ -31,6 +35,12 @@ extension CritBitAvailable where Self: StringProtocol {
         let (longer, n) = lc > rc ? (l, rc) : (r, lc)
         return n * 8 + longer.dropFirst(n).first!.leadingZeroBitCount
     }
+    /// Bit `position & 7` (MSB-first) of UTF-8 byte `position >> 3`;
+    /// `false` past the end of the string.
+    public func critbit(at position: Int) -> Bool {
+        guard let byte = utf8.dropFirst(position >> 3).first else { return false }
+        return byte & (0x80 >> UInt8(position & 7)) != 0
+    }
 }
 
 extension String    : CritBitAvailable {}
@@ -44,6 +54,12 @@ extension CritBitAvailable where Self: FixedWidthInteger {
     public static func critbitAt(_ lhs: Self, _ rhs: Self) -> Int? {
         let diff = lhs ^ rhs
         return diff == 0 ? nil : diff.leadingZeroBitCount
+    }
+    public func critbit(at position: Int) -> Bool {
+        // guard against Swift's "smart shift": an out-of-range position
+        // would otherwise turn the right shift into a left shift
+        guard position < Self.bitWidth else { return false }
+        return (self >> (Self.bitWidth - 1 - position)) & 1 != 0
     }
 }
 

@@ -50,6 +50,21 @@ import Testing
     #expect(UInt.critbitAt(3, 3) == nil)
 }
 
+@Test func critbitBitAccess() async throws {
+    // "a" == 0x61 == 0b0110_0001
+    #expect("a".critbit(at: 0) == false)
+    #expect("a".critbit(at: 1) == true)
+    #expect("a".critbit(at: 7) == true)
+    #expect("a".critbit(at: 8) == false)    // past the end: zero padding
+    #expect(UInt8(0x80).critbit(at: 0) == true)
+    #expect(UInt8(1).critbit(at: 7) == true)
+    #expect((-1).critbit(at: 0) == true)    // sign bit of Int
+    // the two values must actually differ at their critical bit
+    let (x, y) = ("apple", "app")
+    let cb = String.critbitAt(x, y)!
+    #expect(x.critbit(at: cb) != y.critbit(at: cb))
+}
+
 @Test func critbitSubstring() async throws {
     let l = "xabc".dropFirst(), r = "xabd".dropFirst()
     #expect(Substring.critbitAt(l, l) == nil)
