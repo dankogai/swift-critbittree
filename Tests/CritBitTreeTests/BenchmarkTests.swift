@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import HashTreeCollections
 import Testing
 @testable import CritBitTree
 
@@ -24,6 +25,7 @@ private protocol BenchSet: Sequence {
     mutating func remove(_ member: Element) -> Element?
 }
 extension Set: BenchSet {}
+extension TreeSet: BenchSet {}
 extension CBTSet: BenchSet {}
 extension CBASet: BenchSet {}
 
@@ -36,6 +38,7 @@ private protocol BenchDictionary: Sequence {
     mutating func removeValue(forKey key: Key) -> Value?
 }
 extension Dictionary: BenchDictionary {}
+extension TreeDictionary: BenchDictionary {}
 extension CBTDictionary: BenchDictionary {}
 extension CBADictionary: BenchDictionary {}
 
@@ -137,25 +140,31 @@ func benchmark() async throws {
     let setOps = ["insert", "contains", "iterate", "iterate sorted", "remove"]
     let dictOps = ["insert", "lookup", "iterate", "remove"]
 
-    table("Set — UInt64 elements", ops: setOps, ["`Set`", "`CBTSet`", "`CBASet`"], [
+    table("Set — UInt64 elements", ops: setOps,
+          ["`Set`", "`TreeSet`", "`CBTSet`", "`CBASet`"], [
         benchSet({ Set<UInt64>() }, ints, sortIteration: true),
+        benchSet({ TreeSet<UInt64>() }, ints, sortIteration: true),
         benchSet({ CBTSet<UInt64>() }, ints, sortIteration: false),
         benchSet({ CBASet<UInt64>() }, ints, sortIteration: false),
     ])
-    table("Set — String elements", ops: setOps, ["`Set`", "`CBTSet`", "`CBASet`"], [
+    table("Set — String elements", ops: setOps,
+          ["`Set`", "`TreeSet`", "`CBTSet`", "`CBASet`"], [
         benchSet({ Set<String>() }, strs, sortIteration: true),
+        benchSet({ TreeSet<String>() }, strs, sortIteration: true),
         benchSet({ CBTSet<String>() }, strs, sortIteration: false),
         benchSet({ CBASet<String>() }, strs, sortIteration: false),
     ])
     table("Dictionary — UInt64 keys, Int values", ops: dictOps,
-          ["`Dictionary`", "`CBTDictionary`", "`CBADictionary`"], [
+          ["`Dictionary`", "`TreeDictionary`", "`CBTDictionary`", "`CBADictionary`"], [
         benchDict({ [UInt64: Int]() }, ints),
+        benchDict({ TreeDictionary<UInt64, Int>() }, ints),
         benchDict({ CBTDictionary<UInt64, Int>() }, ints),
         benchDict({ CBADictionary<UInt64, Int>() }, ints),
     ])
     table("Dictionary — String keys, Int values", ops: dictOps,
-          ["`Dictionary`", "`CBTDictionary`", "`CBADictionary`"], [
+          ["`Dictionary`", "`TreeDictionary`", "`CBTDictionary`", "`CBADictionary`"], [
         benchDict({ [String: Int]() }, strs),
+        benchDict({ TreeDictionary<String, Int>() }, strs),
         benchDict({ CBTDictionary<String, Int>() }, strs),
         benchDict({ CBADictionary<String, Int>() }, strs),
     ])
@@ -163,6 +172,9 @@ func benchmark() async throws {
         ("`Set`",
          memBytes { ints.reduce(into: Set<UInt64>()) { $0.insert($1) } },
          memBytes { strs.reduce(into: Set<String>()) { $0.insert($1) } }),
+        ("`TreeSet`",
+         memBytes { ints.reduce(into: TreeSet<UInt64>()) { $0.insert($1) } },
+         memBytes { strs.reduce(into: TreeSet<String>()) { $0.insert($1) } }),
         ("`CBTSet`",
          memBytes { ints.reduce(into: CBTSet<UInt64>()) { $0.insert($1) } },
          memBytes { strs.reduce(into: CBTSet<String>()) { $0.insert($1) } }),
@@ -172,6 +184,9 @@ func benchmark() async throws {
         ("`Dictionary<_, Int>`",
          memBytes { ints.reduce(into: [UInt64: Int]()) { $0[$1] = 0 } },
          memBytes { strs.reduce(into: [String: Int]()) { $0[$1] = 0 } }),
+        ("`TreeDictionary<_, Int>`",
+         memBytes { ints.reduce(into: TreeDictionary<UInt64, Int>()) { $0[$1] = 0 } },
+         memBytes { strs.reduce(into: TreeDictionary<String, Int>()) { $0[$1] = 0 } }),
         ("`CBTDictionary<_, Int>`",
          memBytes { ints.reduce(into: CBTDictionary<UInt64, Int>()) { $0[$1] = 0 } },
          memBytes { strs.reduce(into: CBTDictionary<String, Int>()) { $0[$1] = 0 } }),
