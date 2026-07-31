@@ -269,6 +269,19 @@ extension CBADictionary where Key: StringProtocol {
     }
 }
 
+extension CBADictionary {
+    /// Returns the entries in insertion order — a free by-product of the
+    /// append-only storage, O(1) to obtain and skipping tombstones lazily.
+    ///
+    /// "Insertion" means the append that created the entry: assigning a
+    /// new value to an existing key keeps the original position, while
+    /// remove-then-insert moves the entry to the end.  Removing the last
+    /// entry resets the storage, so the order restarts.
+    public func insertionOrder() -> some Sequence<Element> {
+        entries.lazy.compactMap { $0 }
+    }
+}
+
 extension CBADictionary: ExpressibleByDictionaryLiteral {
     public init(dictionaryLiteral elements: (Key, Value)...) {
         self.init(uniqueKeysWithValues: elements)

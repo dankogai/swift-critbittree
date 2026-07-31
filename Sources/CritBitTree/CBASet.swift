@@ -230,6 +230,19 @@ extension CBASet where Element: StringProtocol {
     }
 }
 
+extension CBASet {
+    /// Returns the elements in insertion order — a free by-product of the
+    /// append-only storage, O(1) to obtain and skipping tombstones lazily.
+    ///
+    /// "Insertion" means the append that made the element a member:
+    /// `update(with:)` replaces in place and keeps the original position,
+    /// while remove-then-insert moves the element to the end.  Removing
+    /// the last member resets the storage, so the order restarts.
+    public func insertionOrder() -> some Sequence<Element> {
+        elements.lazy.compactMap { $0 }
+    }
+}
+
 extension CBASet: Hashable where Element: Hashable {
     public func hash(into hasher: inout Hasher) {
         hasher.combine(count)
