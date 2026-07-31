@@ -14,6 +14,9 @@ public protocol CritBitAvailable : Equatable {
     /// MSB-first numbering as `critbitAt`.  Positions beyond the value's
     /// width read as `false` (zero padding).
     func critbit(at position: Int) -> Bool
+    /// The number of bits in the value's representation — the width
+    /// beyond which `critbit(at:)` reads as zero padding.
+    var critbitWidth: Int { get }
 }
 
 extension CritBitAvailable where Self: StringProtocol {
@@ -41,6 +44,7 @@ extension CritBitAvailable where Self: StringProtocol {
         guard let byte = utf8.dropFirst(position >> 3).first else { return false }
         return byte & (0x80 >> UInt8(position & 7)) != 0
     }
+    public var critbitWidth: Int { utf8.count * 8 }
 }
 
 extension String    : CritBitAvailable {}
@@ -60,6 +64,52 @@ extension CritBitAvailable where Self: FixedWidthInteger {
         // would otherwise turn the right shift into a left shift
         guard position < Self.bitWidth else { return false }
         return (self >> (Self.bitWidth - 1 - position)) & 1 != 0
+    }
+    public var critbitWidth: Int { Self.bitWidth }
+}
+
+/// An array of `CritBitAvailable` elements is itself `CritBitAvailable`
+/// (recursively — `[[Int]]` works too).
+///
+/// The array's bit string is a 64-bit element count followed by each
+/// element's bits and an 8-bit zero separator (djb's NUL separator,
+/// generalized).  The count prefix keeps the encoding injective where
+/// plain concatenation would be ambiguous: `[1, 2]` vs `[1, 2, 0]` and
+/// `["a"]` vs `["a", ""]` differ in the count field, and
+/// `["ab", "c"]` vs `["a", "bc"]` differ across the separator.
+///
+/// Consequently arrays order *shortlex*: all shorter arrays precede all
+/// longer ones, and same-length arrays order bit-lexicographically by
+/// their elements.  Elements whose own representations contain zero
+/// bytes (strings with embedded `U+0000`) inherit the string caveat.
+extension Array: CritBitAvailable where Element: CritBitAvailable {
+    public static func critbitAt(_ lhs: Self, _ rhs: Self) -> Int? {
+        if let cb = UInt64.critbitAt(UInt64(lhs.count), UInt64(rhs.count)) {
+            return cb
+        }
+        var offset = 64
+        for (l, r) in zip(lhs, rhs) {
+            // a difference past the shorter element's end falls in the
+            // zero separator, which zero padding models exactly, so the
+            // element-level critbit is also the array-level one
+            if let cb = Element.critbitAt(l, r) { return offset + cb }
+            offset += l.critbitWidth + 8
+        }
+        return nil  // equal counts, equal elements
+    }
+    public func critbit(at position: Int) -> Bool {
+        guard position >= 64 else { return UInt64(count).critbit(at: position) }
+        var p = position - 64
+        for element in self {
+            let width = element.critbitWidth
+            if p < width { return element.critbit(at: p) }
+            p -= width + 8
+            if p < 0 { return false }   // inside the separator
+        }
+        return false                    // past the end: zero padding
+    }
+    public var critbitWidth: Int {
+        reduce(64) { $0 + $1.critbitWidth + 8 }
     }
 }
 

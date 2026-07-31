@@ -122,7 +122,7 @@ extension CBTDictionary where Key: StringProtocol {
         guard let root, !prefix.isEmpty else {
             return prefix.isEmpty ? self : CBTDictionary()
         }
-        let prefixBits = prefix.utf8.count * 8
+        let prefixBits = prefix.critbitWidth
         // walk by the prefix's bits until every leaf below agrees on
         // all of the prefix's bit positions
         var node = root

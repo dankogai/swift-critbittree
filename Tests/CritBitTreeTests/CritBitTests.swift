@@ -65,6 +65,34 @@ import Testing
     #expect(x.critbit(at: cb) != y.critbit(at: cb))
 }
 
+@Test func critbitArray() async throws {
+    // equal arrays
+    #expect([Int].critbitAt([], []) == nil)
+    #expect([Int].critbitAt([1, 2], [1, 2]) == nil)
+    // different counts differ within the leading 64-bit count field
+    #expect([Int].critbitAt([], [1]) == 63)
+    #expect([Int].critbitAt([1, 2], [1, 2, 0]) == 63)   // 2 vs 3: last count bit
+    // same count: first element (offset 64), first bit for -1 vs 1
+    #expect([Int].critbitAt([-1], [1]) == 64)
+    // second element: 64 (count) + 64 (element) + 8 (separator)
+    #expect([Int].critbitAt([1, 2], [1, 3]) == 64 + 64 + 8 + Int.critbitAt(2, 3)!)
+    // concatenation ambiguity resolved across the separator
+    #expect([String].critbitAt(["ab", "c"], ["a", "bc"]) != nil)
+    #expect([String].critbitAt(["a"], ["a", ""]) != nil)
+    // the two values must actually differ at their critical bit
+    for (l, r) in [(["ab", "c"], ["a", "bc"]), (["x"], ["x", "y"]), ([""], ["", ""])] {
+        let cb = [String].critbitAt(l, r)!
+        #expect(l.critbit(at: cb) != r.critbit(at: cb))
+    }
+    // widths: count field + per element (bits + 8-bit separator)
+    #expect([Int]().critbitWidth == 64)
+    #expect([1, 2].critbitWidth == 64 + 2 * (64 + 8))
+    #expect(["ab"].critbitWidth == 64 + 16 + 8)
+    // nesting
+    #expect([[Int]].critbitAt([[1], [2]], [[1], [2]]) == nil)
+    #expect([[Int]].critbitAt([[1], [2]], [[1, 2]]) != nil)
+}
+
 @Test func critbitSubstring() async throws {
     let l = "xabc".dropFirst(), r = "xabd".dropFirst()
     #expect(Substring.critbitAt(l, l) == nil)

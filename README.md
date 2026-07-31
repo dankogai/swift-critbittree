@@ -57,10 +57,12 @@ public protocol CritBitAvailable: Equatable {
     static func critbitAt(_ lhs: Self, _ rhs: Self) -> Int?
     /// Whether the bit at `position` is set, in the same numbering.
     func critbit(at position: Int) -> Bool
+    /// The number of bits in the value's representation.
+    var critbitWidth: Int { get }
 }
 ```
 
-Conformances are provided for `String`, `Substring`, and all ten standard fixed-width integer types.  Default implementations cover any `StringProtocol` or `FixedWidthInteger` type, so conforming another such type is one line:
+Conformances are provided for `String`, `Substring`, all ten standard fixed-width integer types, and — conditionally and recursively — `Array` of any conforming element, so `CBTSet<[String]>` or `CBTDictionary<[UInt8], Value>` just work.  Arrays are encoded with a leading element count, so they order *shortlex* (shorter arrays first) and `[1, 2]`, `[1, 2, 0]`, and `["1", "2"]` vs `["12"]` are all distinct keys.  Default implementations cover any `StringProtocol` or `FixedWidthInteger` type, so conforming another such type is one line:
 
 ```swift
 extension UInt128: CritBitAvailable {}
