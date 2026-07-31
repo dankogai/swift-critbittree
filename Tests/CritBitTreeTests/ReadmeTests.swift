@@ -6,6 +6,13 @@ import Testing
     set.insert("banana")
     #expect(set.contains("swift"))
     #expect(Array(set) == ["banana", "critbit", "swift", "tree"])
+    #expect(set.prefix("cr") == ["critbit"])
+
+    let s: CBTSet<String> = ["app", "apple", "applesauce", "banana"]
+    #expect(s.prefix("app") == ["app", "apple", "applesauce"])
+
+    let d: CBTDictionary<String, Int> = ["app": 1, "apple": 2, "banana": 3]
+    #expect(d.prefix("app") == ["app": 1, "apple": 2])
 
     var freq = CBTDictionary<Substring, Int>()
     for word in "to be or not to be".split(separator: " ") {

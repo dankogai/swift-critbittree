@@ -15,6 +15,7 @@ var set: CBTSet<String> = ["swift", "critbit", "tree"]
 set.insert("banana")
 set.contains("swift")   // true
 Array(set)              // ["banana", "critbit", "swift", "tree"] — always sorted
+set.prefix("cr")        // ["critbit"] — prefix search in O(len(prefix))
 
 var freq = CBTDictionary<Substring, Int>()
 for word in "to be or not to be".split(separator: " ") {
@@ -63,6 +64,18 @@ Conformances are provided for `String`, `Substring`, and all ten standard fixed-
 
 ```swift
 extension UInt128: CritBitAvailable {}
+```
+
+### Prefix search
+
+The signature capability of a crit-bit tree: all keys sharing a prefix occupy one contiguous subtree, so `prefix(_:)` — available on both containers when elements/keys are strings — locates it in O(k) in the length of the prefix, independent of the number of elements, and returns a set/dictionary that shares the subtree:
+
+```swift
+let s: CBTSet<String> = ["app", "apple", "applesauce", "banana"]
+s.prefix("app")         // ["app", "apple", "applesauce"]
+
+let d: CBTDictionary<String, Int> = ["app": 1, "apple": 2, "banana": 3]
+d.prefix("app")         // ["app": 1, "apple": 2]
 ```
 
 ### Differences from Set and Dictionary

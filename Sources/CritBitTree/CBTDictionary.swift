@@ -100,6 +100,47 @@ extension CBTDictionary.Node {
     }
 }
 
+extension CBTDictionary.Node {
+    /// The number of entries in the subtree.
+    var leafCount: Int {
+        switch self {
+        case .leaf: return 1
+        case .branch(_, let l, let r): return l.leafCount + r.leafCount
+        }
+    }
+}
+
+extension CBTDictionary where Key: StringProtocol {
+    /// Returns the sub-dictionary of entries whose keys begin with `prefix`.
+    ///
+    /// All keys sharing a prefix occupy one contiguous subtree, so
+    /// locating it costs O(k) in the length of the prefix — independent
+    /// of the number of entries — and the result *shares* that subtree
+    /// with `self` (counting its entries is O(m) in the result size).
+    /// The empty prefix returns the whole dictionary.
+    public func prefix(_ prefix: Key) -> CBTDictionary {
+        guard let root, !prefix.isEmpty else {
+            return prefix.isEmpty ? self : CBTDictionary()
+        }
+        let prefixBits = prefix.utf8.count * 8
+        // walk by the prefix's bits until every leaf below agrees on
+        // all of the prefix's bit positions
+        var node = root
+        while case .branch(let c, let l, let r) = node, c < prefixBits {
+            node = prefix.critbit(at: c) ? r : l
+        }
+        // the subtree's keys are bit-identical up to prefixBits, so
+        // checking one of them against the prefix checks them all
+        if let cb = Key.critbitAt(node.firstLeaf.key, prefix), cb < prefixBits {
+            return CBTDictionary()
+        }
+        var result = CBTDictionary()
+        result.root = node
+        result.count = node.leafCount
+        return result
+    }
+}
+
 extension CBTDictionary: Sequence {
     public struct Iterator: IteratorProtocol {
         var stack: [CBTDictionary.Node]
