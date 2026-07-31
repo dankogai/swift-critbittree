@@ -46,8 +46,12 @@ This package implements the tree as a persistent (path-copying) data structure, 
 |------|-------------|-------------|
 | `CBTSet<Element>` | `Set` | `SetAlgebra`, `Sequence`, `Hashable`*, `Codable`* |
 | `CBTDictionary<Key, Value>` | `Dictionary` | `Sequence`, `ExpressibleByDictionaryLiteral`, `Equatable`*, `Hashable`*, `Codable`* |
+| `CBASet<Element>` | `Set` | same as `CBTSet` |
+| `CBADictionary<Key, Value>` | `Dictionary` | same as `CBTDictionary` |
 
 \* conditionally, like their standard-library counterparts.
+
+The `CBT` types store the tree as individually allocated nodes; mutations copy only the path from root to leaf, so copies share almost all structure — and `prefix(_:)` can return a view that shares its subtree outright.  The `CBA` types store the same tree in two flat arrays (branches as `(critbit, left, right)` index triples, elements alongside), so an n-element container owns two array buffers instead of 2n − 1 heap nodes: substantially faster in practice (roughly 4× on insertion and iteration, more on removal), at the cost of whole-array copy-on-write when a shared copy mutates, and tombstones left behind by removals until the container empties.  Same semantics, same API — pick `CBA` for speed, `CBT` for cheap structural sharing.
 
 Set elements and dictionary keys must conform to `CritBitAvailable`:
 
