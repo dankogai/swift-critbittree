@@ -33,6 +33,7 @@ let package = Package(
             name: "CritBitTreeTests",
             dependencies: ["CritBitTree"] + (benchmark ? [
                 .product(name: "HashTreeCollections", package: "swift-collections"),
+                .product(name: "OrderedCollections", package: "swift-collections"),
             ] : []),
             exclude: benchmark ? [] : ["BenchmarkTests.swift"]
         ),

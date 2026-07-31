@@ -13,6 +13,7 @@
 
 import Foundation
 import HashTreeCollections
+import OrderedCollections
 import Testing
 @testable import CritBitTree
 
@@ -28,6 +29,14 @@ extension Set: BenchSet {}
 extension TreeSet: BenchSet {}
 extension CBTSet: BenchSet {}
 extension CBASet: BenchSet {}
+extension OrderedSet: BenchSet {
+    // OrderedSet's native insertion API is append(_:) -> (inserted, index)
+    @discardableResult
+    mutating func insert(_ newMember: Element) -> (inserted: Bool, memberAfterInsert: Element) {
+        let (inserted, index) = append(newMember)
+        return (inserted, self[index])
+    }
+}
 
 private protocol BenchDictionary: Sequence {
     associatedtype Key
@@ -41,6 +50,7 @@ extension Dictionary: BenchDictionary {}
 extension TreeDictionary: BenchDictionary {}
 extension CBTDictionary: BenchDictionary {}
 extension CBADictionary: BenchDictionary {}
+extension OrderedDictionary: BenchDictionary {}
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["BENCHMARK"] != nil))
 func benchmark() async throws {
@@ -141,29 +151,33 @@ func benchmark() async throws {
     let dictOps = ["insert", "lookup", "iterate", "remove"]
 
     table("Set — UInt64 elements", ops: setOps,
-          ["`Set`", "`TreeSet`", "`CBTSet`", "`CBASet`"], [
+          ["`Set`", "`OrderedSet`", "`TreeSet`", "`CBTSet`", "`CBASet`"], [
         benchSet({ Set<UInt64>() }, ints, sortIteration: true),
+        benchSet({ OrderedSet<UInt64>() }, ints, sortIteration: true),
         benchSet({ TreeSet<UInt64>() }, ints, sortIteration: true),
         benchSet({ CBTSet<UInt64>() }, ints, sortIteration: false),
         benchSet({ CBASet<UInt64>() }, ints, sortIteration: false),
     ])
     table("Set — String elements", ops: setOps,
-          ["`Set`", "`TreeSet`", "`CBTSet`", "`CBASet`"], [
+          ["`Set`", "`OrderedSet`", "`TreeSet`", "`CBTSet`", "`CBASet`"], [
         benchSet({ Set<String>() }, strs, sortIteration: true),
+        benchSet({ OrderedSet<String>() }, strs, sortIteration: true),
         benchSet({ TreeSet<String>() }, strs, sortIteration: true),
         benchSet({ CBTSet<String>() }, strs, sortIteration: false),
         benchSet({ CBASet<String>() }, strs, sortIteration: false),
     ])
     table("Dictionary — UInt64 keys, Int values", ops: dictOps,
-          ["`Dictionary`", "`TreeDictionary`", "`CBTDictionary`", "`CBADictionary`"], [
+          ["`Dictionary`", "`OrderedDictionary`", "`TreeDictionary`", "`CBTDictionary`", "`CBADictionary`"], [
         benchDict({ [UInt64: Int]() }, ints),
+        benchDict({ OrderedDictionary<UInt64, Int>() }, ints),
         benchDict({ TreeDictionary<UInt64, Int>() }, ints),
         benchDict({ CBTDictionary<UInt64, Int>() }, ints),
         benchDict({ CBADictionary<UInt64, Int>() }, ints),
     ])
     table("Dictionary — String keys, Int values", ops: dictOps,
-          ["`Dictionary`", "`TreeDictionary`", "`CBTDictionary`", "`CBADictionary`"], [
+          ["`Dictionary`", "`OrderedDictionary`", "`TreeDictionary`", "`CBTDictionary`", "`CBADictionary`"], [
         benchDict({ [String: Int]() }, strs),
+        benchDict({ OrderedDictionary<String, Int>() }, strs),
         benchDict({ TreeDictionary<String, Int>() }, strs),
         benchDict({ CBTDictionary<String, Int>() }, strs),
         benchDict({ CBADictionary<String, Int>() }, strs),
@@ -172,6 +186,9 @@ func benchmark() async throws {
         ("`Set`",
          memBytes { ints.reduce(into: Set<UInt64>()) { $0.insert($1) } },
          memBytes { strs.reduce(into: Set<String>()) { $0.insert($1) } }),
+        ("`OrderedSet`",
+         memBytes { ints.reduce(into: OrderedSet<UInt64>()) { $0.append($1) } },
+         memBytes { strs.reduce(into: OrderedSet<String>()) { $0.append($1) } }),
         ("`TreeSet`",
          memBytes { ints.reduce(into: TreeSet<UInt64>()) { $0.insert($1) } },
          memBytes { strs.reduce(into: TreeSet<String>()) { $0.insert($1) } }),
@@ -184,6 +201,9 @@ func benchmark() async throws {
         ("`Dictionary<_, Int>`",
          memBytes { ints.reduce(into: [UInt64: Int]()) { $0[$1] = 0 } },
          memBytes { strs.reduce(into: [String: Int]()) { $0[$1] = 0 } }),
+        ("`OrderedDictionary<_, Int>`",
+         memBytes { ints.reduce(into: OrderedDictionary<UInt64, Int>()) { $0[$1] = 0 } },
+         memBytes { strs.reduce(into: OrderedDictionary<String, Int>()) { $0[$1] = 0 } }),
         ("`TreeDictionary<_, Int>`",
          memBytes { ints.reduce(into: TreeDictionary<UInt64, Int>()) { $0[$1] = 0 } },
          memBytes { strs.reduce(into: TreeDictionary<String, Int>()) { $0[$1] = 0 } }),
