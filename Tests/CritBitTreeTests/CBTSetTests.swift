@@ -103,6 +103,60 @@ import Testing
     #expect(s.contains("app") && !s.contains("approve"))
 }
 
+@Test func cbtsetArrayElements() async throws {
+    var s = CBTSet<[String]>()
+    s.insert(["a", "b"])
+    s.insert(["ab"])            // distinct from ["a", "b"]
+    s.insert(["a"])
+    s.insert(["a", ""])         // distinct from ["a"]
+    s.insert([])
+    #expect(s.count == 5)
+    #expect(s.contains(["ab"]) && s.contains(["a", "b"]))
+    #expect(s.insert(["a", "b"]) == (false, ["a", "b"]))
+    // shortlex order: by count first, then bit-lexicographic
+    #expect(Array(s) == [[], ["a"], ["ab"], ["a", ""], ["a", "b"]])
+
+    var d = CBTDictionary<[UInt8], String>()
+    d[[1, 2]] = "one-two"
+    d[[1, 2, 0]] = "one-two-zero"
+    #expect(d.count == 2)
+    #expect(d[[1, 2]] == "one-two")
+    #expect(d[[1, 2, 0]] == "one-two-zero")
+
+    // nested arrays conform recursively
+    var nested = CBTSet<[[Int]]>()
+    nested.insert([[1], [2]])
+    nested.insert([[1, 2]])
+    #expect(nested.count == 2)
+    #expect(nested.contains([[1], [2]]))
+}
+
+/// Randomized ops on CBTSet<[UInt8]> mirrored against Set<[UInt8]>,
+/// with short arrays over a tiny alphabet to force collisions, prefixes,
+/// and zero-valued elements.
+@Test func cbtsetArrayMirrorsSet() async throws {
+    var state: UInt64 = 0x0123_4567_89AB_CDEF
+    func rand() -> UInt64 {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return state >> 33
+    }
+    var cbt = CBTSet<[UInt8]>()
+    var mirror = Set<[UInt8]>()
+    for _ in 0..<1000 {
+        let v = (0..<(rand() % 4)).map { _ in UInt8(rand() % 3) }
+        if rand() & 1 == 0 {
+            #expect(cbt.insert(v).inserted == mirror.insert(v).inserted)
+        } else {
+            #expect(cbt.remove(v) == mirror.remove(v))
+        }
+        #expect(cbt.count == mirror.count)
+    }
+    for v in mirror {
+        #expect(cbt.contains(v))
+    }
+    #expect(Set(cbt) == mirror)
+}
+
 /// Randomized ops on CBTSet<UInt8> mirrored against Set<UInt8>.
 /// The narrow element type forces plenty of collisions, exercising both
 /// the "already present" and deep-removal paths.  The generator is a
