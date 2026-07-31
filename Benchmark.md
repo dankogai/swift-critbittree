@@ -24,39 +24,39 @@ Environment for the numbers below: Apple M1, macOS 26.6, Swift 6.3.3.
 
 | operation | `Set` | `OrderedSet` | `TreeSet` | `CBTSet` | `CBASet` |
 |---|---:|---:|---:|---:|---:|
-| insert | 4.8 ms | 9.5 ms (2.0×) | 17.1 ms (3.6×) | 141.6 ms (29.8×) | 31.7 ms (6.7×) |
-| contains | 1.3 ms | 2.4 ms (1.9×) | 2.3 ms (1.8×) | 17.8 ms (14.0×) | 13.3 ms (10.4×) |
-| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.1 ms (13.1×) | 28.0 ms (326.0×) | 5.1 ms (59.2×) |
-| iterate sorted | 5.4 ms | 5.3 ms (1.0×) | 6.6 ms (1.2×) | 28.0 ms (5.2×) | 5.0 ms (0.9×) |
-| remove | 2.7 ms | 787.5 ms (289.8×) | 12.8 ms (4.7×) | 442.6 ms (162.9×) | 27.1 ms (10.0×) |
+| insert | 4.8 ms | 9.5 ms (2.0×) | 17.5 ms (3.6×) | 145.3 ms (30.2×) | 30.4 ms (6.3×) |
+| contains | 1.3 ms | 2.4 ms (1.9×) | 2.3 ms (1.8×) | 18.3 ms (14.4×) | 10.6 ms (8.4×) |
+| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.1 ms (13.1×) | 27.9 ms (323.7×) | 5.0 ms (57.6×) |
+| iterate sorted | 5.4 ms | 5.3 ms (1.0×) | 6.6 ms (1.2×) | 28.5 ms (5.3×) | 5.0 ms (0.9×) |
+| remove | 2.7 ms | 794.4 ms (295.0×) | 13.0 ms (4.8×) | 465.3 ms (172.8×) | 24.0 ms (8.9×) |
 
 ### Set — String elements
 
 | operation | `Set` | `OrderedSet` | `TreeSet` | `CBTSet` | `CBASet` |
 |---|---:|---:|---:|---:|---:|
-| insert | 10.3 ms | 17.3 ms (1.7×) | 20.2 ms (2.0×) | 185.1 ms (17.9×) | 55.3 ms (5.3×) |
-| contains | 3.3 ms | 6.5 ms (2.0×) | 4.5 ms (1.4×) | 34.6 ms (10.5×) | 31.0 ms (9.4×) |
-| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.1 ms (12.3×) | 28.0 ms (302.6×) | 6.0 ms (65.2×) |
-| iterate sorted | 11.0 ms | 10.9 ms (1.0×) | 12.1 ms (1.1×) | 28.2 ms (2.6×) | 6.1 ms (0.6×) |
-| remove | 5.7 ms | 1485.8 ms (262.9×) | 17.1 ms (3.0×) | 591.5 ms (104.7×) | 45.1 ms (8.0×) |
+| insert | 10.6 ms | 17.3 ms (1.6×) | 20.4 ms (1.9×) | 187.1 ms (17.6×) | 51.7 ms (4.9×) |
+| contains | 3.2 ms | 6.6 ms (2.0×) | 4.4 ms (1.4×) | 36.5 ms (11.3×) | 27.0 ms (8.4×) |
+| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.2 ms (13.4×) | 28.4 ms (329.8×) | 5.9 ms (69.1×) |
+| iterate sorted | 10.9 ms | 11.0 ms (1.0×) | 12.1 ms (1.1×) | 28.8 ms (2.6×) | 6.0 ms (0.5×) |
+| remove | 5.7 ms | 1500.4 ms (263.0×) | 17.0 ms (3.0×) | 593.6 ms (104.1×) | 41.9 ms (7.3×) |
 
 ### Dictionary — UInt64 keys, Int values
 
 | operation | `Dictionary` | `OrderedDictionary` | `TreeDictionary` | `CBTDictionary` | `CBADictionary` |
 |---|---:|---:|---:|---:|---:|
-| insert | 5.0 ms | 9.9 ms (2.0×) | 17.0 ms (3.4×) | 157.6 ms (31.6×) | 40.4 ms (8.1×) |
-| lookup | 1.4 ms | 2.4 ms (1.7×) | 2.5 ms (1.8×) | 33.2 ms (24.1×) | 18.7 ms (13.6×) |
-| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.1 ms (13.3×) | 33.7 ms (392.8×) | 6.6 ms (77.0×) |
-| remove | 2.9 ms | 1571.3 ms (533.0×) | 13.5 ms (4.6×) | 334.5 ms (113.5×) | 27.5 ms (9.3×) |
+| insert | 4.9 ms | 10.1 ms (2.1×) | 17.3 ms (3.5×) | 159.6 ms (32.4×) | 38.8 ms (7.9×) |
+| lookup | 1.4 ms | 2.5 ms (1.8×) | 2.5 ms (1.8×) | 34.4 ms (24.9×) | 16.4 ms (11.9×) |
+| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.2 ms (13.5×) | 34.1 ms (397.2×) | 6.5 ms (75.7×) |
+| remove | 2.9 ms | 1585.2 ms (545.5×) | 14.3 ms (4.9×) | 348.2 ms (119.8×) | 24.3 ms (8.4×) |
 
 ### Dictionary — String keys, Int values
 
 | operation | `Dictionary` | `OrderedDictionary` | `TreeDictionary` | `CBTDictionary` | `CBADictionary` |
 |---|---:|---:|---:|---:|---:|
-| insert | 10.4 ms | 17.5 ms (1.7×) | 20.7 ms (2.0×) | 202.8 ms (19.5×) | 65.7 ms (6.3×) |
-| lookup | 3.6 ms | 6.5 ms (1.8×) | 4.3 ms (1.2×) | 47.6 ms (13.1×) | 37.9 ms (10.4×) |
-| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.1 ms (13.2×) | 36.1 ms (419.8×) | 8.4 ms (97.3×) |
-| remove | 5.8 ms | 2271.3 ms (390.2×) | 19.0 ms (3.3×) | 399.3 ms (68.6×) | 46.6 ms (8.0×) |
+| insert | 10.9 ms | 17.7 ms (1.6×) | 21.4 ms (2.0×) | 208.2 ms (19.1×) | 62.0 ms (5.7×) |
+| lookup | 3.4 ms | 6.2 ms (1.8×) | 4.3 ms (1.3×) | 49.3 ms (14.4×) | 33.6 ms (9.8×) |
+| iterate | 0.1 ms | 0.0 ms (0.0×) | 1.2 ms (13.4×) | 36.9 ms (413.7×) | 7.7 ms (86.3×) |
+| remove | 5.8 ms | 2288.9 ms (393.6×) | 19.6 ms (3.4×) | 408.1 ms (70.2×) | 43.3 ms (7.5×) |
 
 ## Memory
 
@@ -68,12 +68,12 @@ Live heap bytes after building, 100,000 elements:
 | `OrderedSet` | 2.1 MB (21 B/elem) | 3.6 MB (37 B/elem) |
 | `TreeSet` | 2.6 MB (26 B/elem) | 3.4 MB (36 B/elem) |
 | `CBTSet` | 7.6 MB (79 B/elem) | 7.6 MB (79 B/elem) |
-| `CBASet` | 7.0 MB (73 B/elem) | 7.0 MB (73 B/elem) |
+| `CBASet` | 5.0 MB (52 B/elem) | 5.0 MB (52 B/elem) |
 | `Dictionary<_, Int>` | 4.0 MB (42 B/elem) | 6.0 MB (63 B/elem) |
 | `OrderedDictionary<_, Int>` | 3.6 MB (37 B/elem) | 5.1 MB (53 B/elem) |
 | `TreeDictionary<_, Int>` | 3.4 MB (36 B/elem) | 4.6 MB (48 B/elem) |
 | `CBTDictionary<_, Int>` | 7.6 MB (79 B/elem) | 9.2 MB (95 B/elem) |
-| `CBADictionary<_, Int>` | 8.0 MB (83 B/elem) | 8.0 MB (83 B/elem) |
+| `CBADictionary<_, Int>` | 6.0 MB (62 B/elem) | 6.0 MB (62 B/elem) |
 
 (The ~12-character benchmark strings fit Swift's small-string representation, so `String` columns carry no per-string heap allocations; longer strings would add their own storage to every container equally.)
 
@@ -85,7 +85,7 @@ Live heap bytes after building, 100,000 elements:
 - **Ordered output is where crit-bit pays.**  When sorted output is required, `CBASet` runs even with the whole hash field on `UInt64` (5.0 vs 5.3–6.6 ms) and beats it on `String` (6.1 vs 10.9–12.1 ms) — and, unlike `.sorted()`, streams the order without materializing an n-element array.  Beyond raw sorted iteration it offers what no hash container can at any speed: `prefix(_:)` in O(k), deterministic canonical iteration, and shape-independence from insertion order.
 - **Hash containers also win memory, by 2–4×.**  Flat tables and 32-way tries amortize structure across many elements per node; a binary tree carries n − 1 two-way branches.  The crit-bit consolation is that its structure cost is fixed and worst-case-free: no load factor, no rehashing spikes.
 - **CBA closes most of CBT's speed gap.**  The flat-array backing is 3–14× faster than the node-backed tree across every timing row — allocation cost, not the algorithm, dominates CBT's numbers (clearest in `remove`, where CBT rebuilds a path of nodes per deletion).
-- **On memory the two crit-bit backings land close, but differently shaped.**  CBT's 79 B/elem is ~200,000 individual heap objects (a boxed leaf plus a boxed branch per element, each with malloc headers); CBA's 73 B/elem is **two** allocations whose total includes geometric-growth capacity slack (up to ~2×) — `reserveCapacity`-style tuning or a final compaction could shrink it, and a long-lived CBA that has seen many removals additionally retains tombstones until it empties (not shown: these tables build fresh containers).  Between the two: pick `CBA` for throughput and allocator friendliness, `CBT` for O(k) copies and subtree-sharing `prefix(_:)`.
+- **On memory, CBA now beats CBT outright.**  CBT's 79 B/elem is ~200,000 individual heap objects (a boxed leaf plus a boxed branch per element, each with malloc headers); CBA's 52 B/elem is **two** allocations — branch nodes are packed to 12 bytes (`Int32` triples, capping capacity at ~2 billion elements) — whose total still includes geometric-growth capacity slack (up to ~2×), and a long-lived CBA that has seen many removals additionally retains tombstones until it empties (not shown: these tables build fresh containers).  Between the two: pick `CBA` for throughput, memory, and allocator friendliness, `CBT` for O(k) copies and subtree-sharing `prefix(_:)`.
 - `String` keys narrow every speed ratio — hashing must touch every byte just like the bit-walk does, and the walk's per-node byte extraction is a smaller relative cost.
 
 The harness lives in [BenchmarkTests.swift](Tests/CritBitTreeTests/BenchmarkTests.swift).  Unless the `BENCHMARK` environment variable is set, the manifest excludes the benchmark from compilation entirely and drops the swift-collections dependency, so `swift test` and CI neither fetch nor build any of it — the library itself remains dependency-free.
