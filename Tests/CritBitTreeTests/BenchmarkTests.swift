@@ -105,6 +105,35 @@ func benchmark() async throws {
         print("")
     }
 
+    /// Live heap bytes across all malloc zones — unlike a process
+    /// footprint delta, unaffected by freed-page reuse between runs.
+    func heapInUse() -> Int {
+        var stats = malloc_statistics_t()
+        malloc_zone_statistics(nil, &stats)
+        return stats.size_in_use
+    }
+    func memBytes<C>(_ build: () -> C) -> Int {
+        let before = heapInUse()
+        let c = build()
+        let after = heapInUse()
+        withExtendedLifetime(c) {}
+        check += 1
+        return after - before
+    }
+    func memoryTable(_ rows: [(String, Int, Int)]) {
+        func fmt(_ bytes: Int) -> String {
+            String(format: "%.1f MB (%d B/elem)",
+                   Double(bytes) / 1048576, bytes / n)
+        }
+        print("### Memory — live heap bytes after building, 100,000 elements\n")
+        print("| container | UInt64 | String |")
+        print("|---|---:|---:|")
+        for (name, intBytes, strBytes) in rows {
+            print("| \(name) | \(fmt(intBytes)) | \(fmt(strBytes)) |")
+        }
+        print("")
+    }
+
     let setOps = ["insert", "contains", "iterate", "iterate sorted", "remove"]
     let dictOps = ["insert", "lookup", "iterate", "remove"]
 
@@ -129,6 +158,26 @@ func benchmark() async throws {
         benchDict({ [String: Int]() }, strs),
         benchDict({ CBTDictionary<String, Int>() }, strs),
         benchDict({ CBADictionary<String, Int>() }, strs),
+    ])
+    memoryTable([
+        ("`Set`",
+         memBytes { ints.reduce(into: Set<UInt64>()) { $0.insert($1) } },
+         memBytes { strs.reduce(into: Set<String>()) { $0.insert($1) } }),
+        ("`CBTSet`",
+         memBytes { ints.reduce(into: CBTSet<UInt64>()) { $0.insert($1) } },
+         memBytes { strs.reduce(into: CBTSet<String>()) { $0.insert($1) } }),
+        ("`CBASet`",
+         memBytes { ints.reduce(into: CBASet<UInt64>()) { $0.insert($1) } },
+         memBytes { strs.reduce(into: CBASet<String>()) { $0.insert($1) } }),
+        ("`Dictionary<_, Int>`",
+         memBytes { ints.reduce(into: [UInt64: Int]()) { $0[$1] = 0 } },
+         memBytes { strs.reduce(into: [String: Int]()) { $0[$1] = 0 } }),
+        ("`CBTDictionary<_, Int>`",
+         memBytes { ints.reduce(into: CBTDictionary<UInt64, Int>()) { $0[$1] = 0 } },
+         memBytes { strs.reduce(into: CBTDictionary<String, Int>()) { $0[$1] = 0 } }),
+        ("`CBADictionary<_, Int>`",
+         memBytes { ints.reduce(into: CBADictionary<UInt64, Int>()) { $0[$1] = 0 } },
+         memBytes { strs.reduce(into: CBADictionary<String, Int>()) { $0[$1] = 0 } }),
     ])
     #expect(check > 0)
 }
