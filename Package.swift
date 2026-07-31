@@ -2,6 +2,14 @@
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
+import Foundation
+
+// The benchmark (Tests/CritBitTreeTests/BenchmarkTests.swift) and its
+// swift-collections dependency are compiled only when the BENCHMARK
+// environment variable is set — the same variable that enables the
+// benchmark test — so normal builds and CI neither fetch nor build
+// swift-collections.
+let benchmark = ProcessInfo.processInfo.environment["BENCHMARK"] != nil
 
 let package = Package(
     name: "CritBitTree",
@@ -12,11 +20,9 @@ let package = Package(
             targets: ["CritBitTree"]
         ),
     ],
-    dependencies: [
-        // used only by the test target, for benchmarking against
-        // TreeSet/TreeDictionary
+    dependencies: benchmark ? [
         .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
-    ],
+    ] : [],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.
         // Targets can depend on other targets in this package and products from dependencies.
@@ -25,10 +31,10 @@ let package = Package(
         ),
         .testTarget(
             name: "CritBitTreeTests",
-            dependencies: [
-                "CritBitTree",
+            dependencies: ["CritBitTree"] + (benchmark ? [
                 .product(name: "HashTreeCollections", package: "swift-collections"),
-            ]
+            ] : []),
+            exclude: benchmark ? [] : ["BenchmarkTests.swift"]
         ),
     ],
     swiftLanguageModes: [.v6]
