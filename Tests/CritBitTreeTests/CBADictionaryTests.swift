@@ -103,6 +103,22 @@ import Testing
     #expect(asCBT.map(\.key) == d.map(\.key))
 }
 
+@Test func cbadictionaryInsertionOrder() async throws {
+    var d = CBADictionary<String, Int>()
+    d["banana"] = 1
+    d["apple"] = 2
+    d["cherry"] = 3
+    #expect(d.insertionOrder().map(\.key) == ["banana", "apple", "cherry"])
+    #expect(d.map(\.key) == ["apple", "banana", "cherry"])  // iteration stays sorted
+    d["apple"] = 20                             // value update: keeps position
+    #expect(d.insertionOrder().map(\.key) == ["banana", "apple", "cherry"])
+    #expect(d.insertionOrder().map(\.value) == [1, 20, 3])
+    d["banana"] = nil                           // tombstone is skipped
+    #expect(d.insertionOrder().map(\.key) == ["apple", "cherry"])
+    d["banana"] = 10                            // re-insert: moves to the end
+    #expect(d.insertionOrder().map(\.key) == ["apple", "cherry", "banana"])
+}
+
 /// Randomized ops applied in lockstep to CBADictionary, CBTDictionary,
 /// and Dictionary: all three must agree.  Fixed-seed LCG.
 @Test func cbadictionaryMirrorsCBTDictionary() async throws {

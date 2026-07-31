@@ -105,6 +105,25 @@ import Testing
     #expect(s.contains("app") && !s.contains("approve"))
 }
 
+@Test func cbasetInsertionOrder() async throws {
+    var s = CBASet<String>()
+    for w in ["banana", "apple", "cherry"] { s.insert(w) }
+    #expect(Array(s.insertionOrder()) == ["banana", "apple", "cherry"])
+    #expect(Array(s) == ["apple", "banana", "cherry"])  // iteration stays sorted
+    s.insert("banana")                          // already present: no change
+    #expect(Array(s.insertionOrder()) == ["banana", "apple", "cherry"])
+    s.update(with: "apple")                     // in-place: keeps position
+    #expect(Array(s.insertionOrder()) == ["banana", "apple", "cherry"])
+    s.remove("banana")                          // tombstone is skipped
+    #expect(Array(s.insertionOrder()) == ["apple", "cherry"])
+    s.insert("banana")                          // re-insert: moves to the end
+    #expect(Array(s.insertionOrder()) == ["apple", "cherry", "banana"])
+    for w in s { s.remove(w) }                  // drained: storage resets
+    #expect(Array(s.insertionOrder()).isEmpty)
+    s.insert("date")
+    #expect(Array(s.insertionOrder()) == ["date"])
+}
+
 /// Randomized ops applied in lockstep to CBASet and CBTSet: the two
 /// implementations must agree exactly.  Fixed-seed LCG, narrow element
 /// type for collisions and deep removals.
