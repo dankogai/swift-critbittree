@@ -12,6 +12,11 @@ let package = Package(
             targets: ["CritBitTree"]
         ),
     ],
+    dependencies: [
+        // used only by the test target, for benchmarking against
+        // TreeSet/TreeDictionary
+        .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+    ],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.
         // Targets can depend on other targets in this package and products from dependencies.
@@ -20,7 +25,10 @@ let package = Package(
         ),
         .testTarget(
             name: "CritBitTreeTests",
-            dependencies: ["CritBitTree"]
+            dependencies: [
+                "CritBitTree",
+                .product(name: "HashTreeCollections", package: "swift-collections"),
+            ]
         ),
     ],
     swiftLanguageModes: [.v6]
