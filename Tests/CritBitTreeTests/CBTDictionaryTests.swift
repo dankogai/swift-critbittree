@@ -116,6 +116,28 @@ import Testing
     #expect(back == d)
 }
 
+@Test func cbtdictionaryPrefix() async throws {
+    let d: CBTDictionary<String, Int> = [
+        "app": 1, "apple": 2, "applesauce": 3, "banana": 4, "band": 5,
+    ]
+    let apps = d.prefix("app")
+    #expect(apps.map(\.key) == ["app", "apple", "applesauce"])
+    #expect(apps["apple"] == 2)
+    #expect(apps.count == 3)
+    #expect(d.prefix("") == d)
+    #expect(d.prefix("banana").map(\.value) == [4])
+    #expect(d.prefix("z").isEmpty)
+    #expect(d.prefix("bananana").isEmpty)
+    #expect(CBTDictionary<String, Int>().prefix("a").isEmpty)
+
+    // the result shares the subtree but is an independent value
+    var sub = d.prefix("app")
+    sub["approve"] = 6
+    sub["app"] = nil
+    #expect(d.count == 5)
+    #expect(d["app"] == 1 && d["approve"] == nil)
+}
+
 /// Randomized ops on CBTDictionary<UInt8, Int> mirrored against
 /// Dictionary<UInt8, Int>, with a fixed-seed LCG for determinism.
 @Test func cbtdictionaryMirrorsDictionary() async throws {

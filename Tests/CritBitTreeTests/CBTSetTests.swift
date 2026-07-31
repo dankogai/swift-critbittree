@@ -79,6 +79,30 @@ import Testing
     #expect(Array(s) == [0, 1, -2, -1])
 }
 
+@Test func cbtsetPrefix() async throws {
+    let s: CBTSet<String> = [
+        "app", "apple", "applesauce", "apply", "banana", "band", "bandana",
+    ]
+    #expect(Array(s.prefix("app")) == ["app", "apple", "applesauce", "apply"])
+    #expect(Array(s.prefix("appl")) == ["apple", "applesauce", "apply"])
+    #expect(Array(s.prefix("apple")) == ["apple", "applesauce"])
+    #expect(s.prefix("banana") == ["banana"])       // exact member
+    #expect(s.prefix("band").count == 2)
+    #expect(s.prefix("") == s)                      // empty prefix: everything
+    #expect(s.prefix("z").isEmpty)                  // no such subtree
+    #expect(s.prefix("apples").count == 1)          // longer than some members
+    #expect(s.prefix("bananana").isEmpty)           // longer than every member
+    #expect(s.prefix("ap").prefix("appl").count == 3)   // composes
+    #expect(CBTSet<String>().prefix("a").isEmpty)   // empty set
+
+    // the result shares the subtree but is an independent value
+    var sub = s.prefix("app")
+    sub.insert("approve")
+    sub.remove("app")
+    #expect(s.count == 7)
+    #expect(s.contains("app") && !s.contains("approve"))
+}
+
 /// Randomized ops on CBTSet<UInt8> mirrored against Set<UInt8>.
 /// The narrow element type forces plenty of collisions, exercising both
 /// the "already present" and deep-removal paths.  The generator is a

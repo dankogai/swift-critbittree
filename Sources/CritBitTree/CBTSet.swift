@@ -94,6 +94,47 @@ extension CBTSet.Node {
     }
 }
 
+extension CBTSet.Node {
+    /// The number of elements in the subtree.
+    var leafCount: Int {
+        switch self {
+        case .leaf: return 1
+        case .branch(_, let l, let r): return l.leafCount + r.leafCount
+        }
+    }
+}
+
+extension CBTSet where Element: StringProtocol {
+    /// Returns the subset of elements that begin with `prefix`.
+    ///
+    /// All elements sharing a prefix occupy one contiguous subtree, so
+    /// locating it costs O(k) in the length of the prefix — independent
+    /// of the number of elements — and the result *shares* that subtree
+    /// with `self` (counting its elements is O(m) in the result size).
+    /// The empty prefix returns the whole set.
+    public func prefix(_ prefix: Element) -> CBTSet {
+        guard let root, !prefix.isEmpty else {
+            return prefix.isEmpty ? self : CBTSet()
+        }
+        let prefixBits = prefix.utf8.count * 8
+        // walk by the prefix's bits until every leaf below agrees on
+        // all of the prefix's bit positions
+        var node = root
+        while case .branch(let c, let l, let r) = node, c < prefixBits {
+            node = prefix.critbit(at: c) ? r : l
+        }
+        // the subtree's leaves are bit-identical up to prefixBits, so
+        // checking one of them against the prefix checks them all
+        if let cb = Element.critbitAt(node.firstLeaf, prefix), cb < prefixBits {
+            return CBTSet()
+        }
+        var result = CBTSet()
+        result.root = node
+        result.count = node.leafCount
+        return result
+    }
+}
+
 extension CBTSet: Sequence {
     public struct Iterator: IteratorProtocol {
         var stack: [CBTSet.Node]
