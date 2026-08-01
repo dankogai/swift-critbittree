@@ -50,6 +50,87 @@ extension CBASet {
         while p >= 0 { p = nodes[Int(p)].left }
         return elements[Int(~p)]!
     }
+    /// Compacts the subtree at `p` into `result`'s arrays, returning the
+    /// encoded pointer of the copy.
+    func copySubtree(_ p: Int32, into result: inout CBASet) -> Int32 {
+        guard p >= 0 else {
+            result.elements.append(elements[Int(~p)]!)
+            return ~Int32(result.elements.count - 1)
+        }
+        let node = nodes[Int(p)]
+        let left = copySubtree(node.left, into: &result)
+        let right = copySubtree(node.right, into: &result)
+        result.nodes.append((critbit: node.critbit, left: left, right: right))
+        return Int32(result.nodes.count - 1)
+    }
+    /// Merges two valid trees into `result`, preferring `a`'s element on
+    /// bitwise collisions (which `dup` counts).  `la`/`lb` are the
+    /// subtrees' leftmost leaves, standing in for their prefixes; where
+    /// the key ranges are disjoint, whole subtrees are block-copied via
+    /// `copySubtree` with no per-element walking.
+    static func merge(
+        _ a: CBASet, _ pa: Int32, _ la: Element,
+        _ b: CBASet, _ pb: Int32, _ lb: Element,
+        into result: inout CBASet, _ dup: inout Int
+    ) -> Int32 {
+        let ca = pa >= 0 ? Int(a.nodes[Int(pa)].critbit) : Int.max
+        let cb = pb >= 0 ? Int(b.nodes[Int(pb)].critbit) : Int.max
+        let d = Element.critbitAt(la, lb) ?? Int.max
+        if d == .max, pa < 0, pb < 0 {
+            // two bitwise-equal leaves: collision, keep a's
+            dup += 1
+            result.elements.append(a.elements[Int(~pa)]!)
+            return ~Int32(result.elements.count - 1)
+        }
+        if d < ca, d < cb {
+            // the trees diverge before either branches: block-copy both
+            let na = a.copySubtree(pa, into: &result)
+            let nb = b.copySubtree(pb, into: &result)
+            result.nodes.append(la.critbit(at: d)
+                ? (critbit: Int32(d), left: nb, right: na)
+                : (critbit: Int32(d), left: na, right: nb))
+            return Int32(result.nodes.count - 1)
+        }
+        if ca == cb {
+            // same prefix, same branch point: merge sides pairwise
+            let an = a.nodes[Int(pa)], bn = b.nodes[Int(pb)]
+            let left = merge(a, an.left, la, b, bn.left, lb,
+                             into: &result, &dup)
+            let right = merge(a, an.right, a.firstLeaf(under: an.right),
+                              b, bn.right, b.firstLeaf(under: bn.right),
+                              into: &result, &dup)
+            result.nodes.append((critbit: an.critbit, left: left, right: right))
+            return Int32(result.nodes.count - 1)
+        }
+        if ca < cb {
+            // b's whole range fits on one side of a's branch
+            let an = a.nodes[Int(pa)]
+            let left: Int32, right: Int32
+            if lb.critbit(at: ca) {
+                left = a.copySubtree(an.left, into: &result)
+                right = merge(a, an.right, a.firstLeaf(under: an.right),
+                              b, pb, lb, into: &result, &dup)
+            } else {
+                left = merge(a, an.left, la, b, pb, lb, into: &result, &dup)
+                right = a.copySubtree(an.right, into: &result)
+            }
+            result.nodes.append((critbit: an.critbit, left: left, right: right))
+            return Int32(result.nodes.count - 1)
+        }
+        // a's whole range fits on one side of b's branch
+        let bn = b.nodes[Int(pb)]
+        let left: Int32, right: Int32
+        if la.critbit(at: cb) {
+            left = b.copySubtree(bn.left, into: &result)
+            right = merge(a, pa, la, b, bn.right, b.firstLeaf(under: bn.right),
+                          into: &result, &dup)
+        } else {
+            left = merge(a, pa, la, b, bn.left, lb, into: &result, &dup)
+            right = b.copySubtree(bn.right, into: &result)
+        }
+        result.nodes.append((critbit: bn.critbit, left: left, right: right))
+        return Int32(result.nodes.count - 1)
+    }
 }
 
 extension CBASet: Sequence {
@@ -173,13 +254,27 @@ extension CBASet: SetAlgebra {
         return found
     }
 
+    /// Union by tree merge: disjoint key ranges are block-copied whole,
+    /// so this beats inserting `other`'s elements one by one, and the
+    /// result is freshly compacted (no tombstones).  Existing members
+    /// win collisions, as with `Set`.  The result's `insertionOrder()`
+    /// reflects merge traversal order, not the operands' orders.
     public func union(_ other: Self) -> Self {
-        var result = self
-        result.formUnion(other)
+        guard count > 0 else { return other }
+        guard other.count > 0 else { return self }
+        var result = Self()
+        result.elements.reserveCapacity(count + other.count)
+        result.nodes.reserveCapacity(count + other.count)
+        var dup = 0
+        result.root = Self.merge(
+            self, root, firstLeaf(under: root),
+            other, other.root, other.firstLeaf(under: other.root),
+            into: &result, &dup)
+        result.count = count + other.count - dup
         return result
     }
     public mutating func formUnion(_ other: Self) {
-        for e in other { insert(e) }
+        self = union(other)
     }
     public func intersection(_ other: Self) -> Self {
         var result = Self()
@@ -230,19 +325,6 @@ extension CBASet where Element: StringProtocol {
         result.root = copySubtree(p, into: &result)
         result.count = result.elements.count
         return result
-    }
-    /// Compacts the subtree at `p` into `result`'s arrays, returning the
-    /// encoded pointer of the copy.
-    private func copySubtree(_ p: Int32, into result: inout CBASet) -> Int32 {
-        guard p >= 0 else {
-            result.elements.append(elements[Int(~p)]!)
-            return ~Int32(result.elements.count - 1)
-        }
-        let node = nodes[Int(p)]
-        let left = copySubtree(node.left, into: &result)
-        let right = copySubtree(node.right, into: &result)
-        result.nodes.append((critbit: node.critbit, left: left, right: right))
-        return Int32(result.nodes.count - 1)
     }
 }
 
