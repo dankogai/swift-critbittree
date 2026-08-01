@@ -153,6 +153,129 @@ import Testing
     #expect(s.contains(42))
 }
 
+@Test func collectionConformance() async throws {
+    // all four containers, driven through the same generic algorithm
+    func check<C: Collection>(_ c: C, sorted: [C.Element]) where C.Element: Equatable {
+        #expect(c.count == sorted.count)
+        #expect(c.distance(from: c.startIndex, to: c.endIndex) == sorted.count)
+        var i = c.startIndex
+        for expected in sorted {
+            #expect(c[i] == expected)
+            i = c.index(after: i)
+        }
+        #expect(i == c.endIndex)
+        #expect(Array(c.indices.map { c[$0] }) == sorted)
+        if sorted.count >= 2 {
+            let second = c.index(after: c.startIndex)
+            #expect(c.startIndex < second && second < c.endIndex)
+            #expect(Array(c[second...]) == Array(sorted.dropFirst()))   // slicing
+            #expect(c.prefix(2).count == 2)
+        }
+    }
+    let words = ["banana", "apple", "cherry", "date"]
+    check(CBTSet(words), sorted: words.sorted())
+    check(CBASet(words), sorted: words.sorted())
+    #expect(CBTSet<Int>().startIndex == CBTSet<Int>().endIndex)
+    #expect(CBASet<Int>().startIndex == CBASet<Int>().endIndex)
+
+    // firstIndex(of:) and Collection algorithms come for free
+    let s: CBTSet<String> = ["a", "b", "c"]
+    #expect(s[s.firstIndex(of: "b")!] == "b")
+    let a: CBASet<Int> = [3, 1, 4, 1, 5]
+    #expect(a.firstIndex(of: 4).map { a[$0] } == 4)
+    #expect(a.firstIndex(of: 9) == nil)
+
+    // dictionaries: element is the (key, value) tuple
+    let d: CBTDictionary<String, Int> = ["b": 2, "a": 1, "c": 3]
+    let e: CBADictionary<String, Int> = ["b": 2, "a": 1, "c": 3]
+    #expect(d[d.startIndex].key == "a" && d[d.startIndex].value == 1)
+    #expect(e[e.startIndex].key == "a" && e[e.startIndex].value == 1)
+    #expect(d.map(\.key) == ["a", "b", "c"])
+    #expect(d.distance(from: d.startIndex, to: d.endIndex) == 3)
+    #expect(e.index(after: e.startIndex) < e.endIndex)
+    #expect(Array(e[e.index(after: e.startIndex)...].map(\.key)) == ["b", "c"])
+}
+
+@Test func builtinAPIParity() async throws {
+    // filter returns Self, like Set.filter
+    let odds: CBTSet<Int> = [1, 2, 3, 4, 5]
+    let f1: CBTSet<Int> = odds.filter { $0 % 2 == 1 }
+    #expect(Array(f1) == [1, 3, 5])
+    let f2: CBASet<Int> = CBASet([1, 2, 3, 4]).filter { $0 > 2 }
+    #expect(Array(f2) == [3, 4])
+
+    // remove(at:), popFirst, removeFirst
+    var s: CBTSet<String> = ["b", "a", "c"]
+    #expect(s.remove(at: s.firstIndex(of: "b")!) == "b")
+    #expect(s.popFirst() == "a")
+    #expect(s.removeFirst() == "c")
+    #expect(s.popFirst() == nil)
+    var a: CBASet<Int> = [3, 1, 2]
+    #expect(a.remove(at: a.firstIndex(of: 2)!) == 2)
+    #expect(a.popFirst() == 1 && a.removeFirst() == 3 && a.popFirst() == nil)
+
+    // index(forKey:) and remove(at:) on dictionaries
+    var d: CBTDictionary<String, Int> = ["b": 2, "a": 1, "c": 3]
+    let bi = d.index(forKey: "b")!
+    #expect(d[bi] == ("b", 2))
+    #expect(Array(d[bi...].map(\.key)) == ["b", "c"])   // index iterates onward
+    #expect(d.index(forKey: "x") == nil)
+    #expect(d.remove(at: bi) == ("b", 2))
+    #expect(d.popFirst()! == ("a", 1))
+    var e: CBADictionary<String, Int> = ["b": 2, "a": 1, "c": 3]
+    #expect(e.remove(at: e.index(forKey: "b")!) == ("b", 2))
+    #expect(e.popFirst()! == ("a", 1) && e.count == 1)
+
+    // Keys/Values views: Collection, fast contains, in-place mutation
+    let k: CBTDictionary<String, Int> = ["b": 2, "a": 1]
+    #expect(Array(k.keys) == ["a", "b"])
+    #expect(k.keys.contains("a") && !k.keys.contains("z"))
+    #expect(Array(k.values) == [1, 2])
+    var m: CBTDictionary<String, Int> = ["x": 1, "y": 2]
+    m.values[m.index(forKey: "y")!] += 40
+    #expect(m["y"] == 42)
+    var n: CBADictionary<String, Int> = ["x": 1, "y": 2]
+    n.values[n.index(forKey: "y")!] += 40
+    #expect(n["y"] == 42 && Array(n.values) == [1, 42])
+    #expect(n.keys.contains("x"))
+
+    // Dictionary(grouping:by:)
+    let g = CBTDictionary<String, [Int]>(grouping: 1...6) { $0 % 2 == 0 ? "even" : "odd" }
+    #expect(g["even"] == [2, 4, 6] && g["odd"] == [1, 3, 5])
+    let h = CBADictionary<String, [Int]>(grouping: 1...4) { $0 <= 2 ? "lo" : "hi" }
+    #expect(h["lo"] == [1, 2] && h["hi"] == [3, 4])
+
+    // capacity parity
+    var p = CBASet<Int>(minimumCapacity: 1000)
+    #expect(p.nodes.pointerBytes == 2)
+    p.reserveCapacity(40_000)
+    #expect(p.nodes.pointerBytes == 4)
+    let q = CBTSet<Int>(minimumCapacity: 10)     // no-op, but present
+    #expect(q.capacity == 0 && q.isEmpty)
+    _ = CBADictionary<String, Int>(minimumCapacity: 5)
+}
+
+@Test func sendableAndReflectable() async throws {
+    // compile-time proof of conditional Sendable
+    func requiresSendable<T: Sendable>(_: T.Type) {}
+    requiresSendable(CBTSet<String>.self)
+    requiresSendable(CBASet<Int>.self)
+    requiresSendable(CBTDictionary<String, Int>.self)
+    requiresSendable(CBADictionary<UInt8, [String]>.self)
+
+    // Mirrors display as set/dictionary, like the built-ins
+    let s: CBTSet<Int> = [2, 1, 3]
+    let m = Mirror(reflecting: s)
+    #expect(m.displayStyle == .set)
+    #expect(m.children.count == 3)
+    #expect(Mirror(reflecting: CBASet(["a", "b"])).displayStyle == .set)
+    let d: CBADictionary<String, Int> = ["a": 1, "b": 2]
+    let dm = Mirror(reflecting: d)
+    #expect(dm.displayStyle == .dictionary)
+    #expect(dm.children.count == 2)
+    #expect(Mirror(reflecting: ["a": 1] as CBTDictionary<String, Int>).displayStyle == .dictionary)
+}
+
 @Test func cbasetPresetCapacity() async throws {
     var s = CBASet<Int>()
     s.capacity = 1000

@@ -211,6 +211,78 @@ extension CBTSet: Sequence {
     public var underestimatedCount: Int { count }
 }
 
+extension CBTSet: Collection {
+    /// A position: the element there plus the traversal stack poised
+    /// after it.  Indices compare by their elements' bit order — O(k),
+    /// no stored ordinal — so an index can be built directly for a key.
+    public struct Index: Comparable {
+        var stack: [CBTSet.Node]
+        var current: Element?   // nil marks endIndex, which sorts greatest
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs.current, rhs.current) {
+            case (nil, nil): return true
+            case (let a?, let b?): return Element.critbitAt(a, b) == nil
+            default: return false
+            }
+        }
+        public static func < (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs.current, rhs.current) {
+            case (nil, _): return false
+            case (_?, nil): return true
+            case (let a?, let b?):
+                guard let cb = Element.critbitAt(a, b) else { return false }
+                return b.critbit(at: cb)    // a clear, b set ⇒ a < b
+            }
+        }
+    }
+    /// Descends to the next leaf, leaving the stack poised after it.
+    private static func settle(_ stack: inout [Node]) -> Element? {
+        while let node = stack.popLast() {
+            switch node {
+            case .leaf(let e): return e
+            case .branch(_, let l, let r):
+                stack.append(r)
+                stack.append(l)
+            }
+        }
+        return nil
+    }
+    public var startIndex: Index {
+        var stack = root.map { [$0] } ?? []
+        let current = Self.settle(&stack)
+        return Index(stack: stack, current: current)
+    }
+    public var endIndex: Index { Index(stack: [], current: nil) }
+    public subscript(position: Index) -> Element { position.current! }
+    public func index(after i: Index) -> Index {
+        var stack = i.stack
+        let current = Self.settle(&stack)
+        return Index(stack: stack, current: current)
+    }
+    /// The position of `member`, built by a single O(k) walk — pushing
+    /// the right subtree whenever the walk goes left, so the resulting
+    /// index iterates onward correctly.
+    public func firstIndex(of member: Element) -> Index? {
+        guard let root else { return nil }
+        var stack: [Node] = []
+        var node = root
+        while true {
+            switch node {
+            case .leaf(let e):
+                guard Element.critbitAt(e, member) == nil else { return nil }
+                return Index(stack: stack, current: e)
+            case .branch(let c, let l, let r):
+                if member.critbit(at: c) {
+                    node = r
+                } else {
+                    stack.append(r)
+                    node = l
+                }
+            }
+        }
+    }
+}
+
 extension CBTSet: SetAlgebra {
     public var isEmpty: Bool { root == nil }
     /// The minimum element (in bit-lexicographic order), or `nil` if empty.
@@ -306,6 +378,45 @@ extension CBTSet: SetAlgebra {
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.count == rhs.count
             && zip(lhs, rhs).allSatisfy { Element.critbitAt($0, $1) == nil }
+    }
+}
+
+extension CBTSet {
+    /// Removes and returns the element at `position`.
+    @discardableResult
+    public mutating func remove(at position: Index) -> Element {
+        remove(position.current!)!
+    }
+    /// Removes and returns the minimum element, or `nil` if empty.
+    public mutating func popFirst() -> Element? {
+        guard let first else { return nil }
+        return remove(first)
+    }
+    /// Removes and returns the minimum element; the set must not be empty.
+    @discardableResult
+    public mutating func removeFirst() -> Element {
+        remove(first!)!
+    }
+    /// Returns a set with the elements that satisfy `isIncluded`,
+    /// like `Set.filter`.
+    public func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> Self {
+        var result = Self()
+        for e in self where try isIncluded(e) { result.insert(e) }
+        return result
+    }
+    /// For API parity with `Set`: a node tree allocates per element, so
+    /// capacity always equals `count` and reservation is a no-op.
+    public var capacity: Int { count }
+    public init(minimumCapacity: Int) { self.init() }
+    public mutating func reserveCapacity(_ minimumCapacity: Int) {}
+}
+
+extension CBTSet.Node: Sendable where Element: Sendable {}
+extension CBTSet: Sendable where Element: Sendable {}
+
+extension CBTSet: CustomReflectable {
+    public var customMirror: Mirror {
+        Mirror(self, unlabeledChildren: Array(self), displayStyle: .set)
     }
 }
 

@@ -162,14 +162,129 @@ extension CBTDictionary: Sequence {
     public var underestimatedCount: Int { count }
 }
 
+extension CBTDictionary: Collection {
+    /// A position: the entry there plus the traversal stack poised
+    /// after it.  Indices compare by their keys' bit order — O(k), no
+    /// stored ordinal — so an index can be built directly for a key.
+    public struct Index: Comparable {
+        var stack: [CBTDictionary.Node]
+        var current: Element?   // nil marks endIndex, which sorts greatest
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs.current, rhs.current) {
+            case (nil, nil): return true
+            case (let a?, let b?): return Key.critbitAt(a.key, b.key) == nil
+            default: return false
+            }
+        }
+        public static func < (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs.current, rhs.current) {
+            case (nil, _): return false
+            case (_?, nil): return true
+            case (let a?, let b?):
+                guard let cb = Key.critbitAt(a.key, b.key) else { return false }
+                return b.key.critbit(at: cb)    // a clear, b set ⇒ a < b
+            }
+        }
+    }
+    /// Descends to the next leaf, leaving the stack poised after it.
+    private static func settle(_ stack: inout [Node]) -> Element? {
+        while let node = stack.popLast() {
+            switch node {
+            case .leaf(let k, let v): return (k, v)
+            case .branch(_, let l, let r):
+                stack.append(r)
+                stack.append(l)
+            }
+        }
+        return nil
+    }
+    public var startIndex: Index {
+        var stack = root.map { [$0] } ?? []
+        let current = Self.settle(&stack)
+        return Index(stack: stack, current: current)
+    }
+    public var endIndex: Index { Index(stack: [], current: nil) }
+    public subscript(position: Index) -> Element { position.current! }
+    public func index(after i: Index) -> Index {
+        var stack = i.stack
+        let current = Self.settle(&stack)
+        return Index(stack: stack, current: current)
+    }
+    /// The position of `key`'s entry, built by a single O(k) walk —
+    /// pushing the right subtree whenever the walk goes left, so the
+    /// resulting index iterates onward correctly.
+    public func index(forKey key: Key) -> Index? {
+        guard let root else { return nil }
+        var stack: [Node] = []
+        var node = root
+        while true {
+            switch node {
+            case .leaf(let k, let v):
+                guard Key.critbitAt(k, key) == nil else { return nil }
+                return Index(stack: stack, current: (k, v))
+            case .branch(let c, let l, let r):
+                if key.critbit(at: c) {
+                    node = r
+                } else {
+                    stack.append(r)
+                    node = l
+                }
+            }
+        }
+    }
+    /// Removes and returns the entry at `position`.
+    @discardableResult
+    public mutating func remove(at position: Index) -> Element {
+        let entry = position.current!
+        removeValue(forKey: entry.key)
+        return entry
+    }
+    /// Removes and returns the entry with the minimum key, or `nil`.
+    public mutating func popFirst() -> Element? {
+        guard let first else { return nil }
+        removeValue(forKey: first.key)
+        return first
+    }
+}
+
 extension CBTDictionary {
     public var isEmpty: Bool { root == nil }
     /// The entry with the minimum key (in bit-lexicographic order).
     public var first: Element? { root?.firstLeaf }
-    /// The keys, in ascending bit-lexicographic order.
-    public var keys: some Sequence<Key> { lazy.map(\.key) }
-    /// The values, in ascending bit-lexicographic order of their keys.
-    public var values: some Sequence<Value> { lazy.map(\.value) }
+    /// A view of the keys, in ascending bit-lexicographic order, with
+    /// O(k) membership testing — like `Dictionary.Keys`.
+    public struct Keys: Collection {
+        let base: CBTDictionary
+        public typealias Index = CBTDictionary.Index
+        public var startIndex: Index { base.startIndex }
+        public var endIndex: Index { base.endIndex }
+        public func index(after i: Index) -> Index { base.index(after: i) }
+        public subscript(position: Index) -> Key { base[position].key }
+        public func contains(_ key: Key) -> Bool { base[key] != nil }
+    }
+    /// A mutable view of the values, in ascending key order — like
+    /// `Dictionary.Values`, `d.values[i] += 1` mutates in place.
+    public struct Values: MutableCollection {
+        var base: CBTDictionary
+        public typealias Index = CBTDictionary.Index
+        public var startIndex: Index { base.startIndex }
+        public var endIndex: Index { base.endIndex }
+        public func index(after i: Index) -> Index { base.index(after: i) }
+        public subscript(position: Index) -> Value {
+            get { base[position.current!.key]! }
+            set { base.updateValue(newValue, forKey: position.current!.key) }
+        }
+    }
+    public var keys: Keys { Keys(base: self) }
+    public var values: Values {
+        get { Values(base: self) }
+        _modify {
+            var view = Values(base: self)
+            self = CBTDictionary()  // keep the storage uniquely referenced
+            defer { self = view.base }
+            yield &view
+        }
+    }
 
     public subscript(key: Key) -> Value? {
         get {
@@ -221,11 +336,28 @@ extension CBTDictionary {
         count = 0
     }
 
+    /// For API parity with `Dictionary`: the node tree allocates per
+    /// entry, so capacity always equals `count` and reservation is a
+    /// no-op.
+    public var capacity: Int { count }
+    public init(minimumCapacity: Int) { self.init() }
+    public mutating func reserveCapacity(_ minimumCapacity: Int) {}
+
     public init<S: Sequence>(uniqueKeysWithValues keysAndValues: S) where S.Element == (Key, Value) {
         self.init()
         for (k, v) in keysAndValues {
             precondition(updateValue(v, forKey: k) == nil,
                          "Sequence contains duplicate keys")
+        }
+    }
+    /// Groups a sequence into a dictionary of arrays keyed by
+    /// `keyForValue`, like `Dictionary(grouping:by:)`.
+    public init<S: Sequence>(
+        grouping values: S, by keyForValue: (S.Element) throws -> Key
+    ) rethrows where Value == [S.Element] {
+        self.init()
+        for v in values {
+            self[try keyForValue(v), default: []].append(v)
         }
     }
     public init<S: Sequence>(
@@ -302,6 +434,16 @@ extension CBTDictionary: Equatable where Value: Equatable {
             && zip(lhs, rhs).allSatisfy {
                 Key.critbitAt($0.key, $1.key) == nil && $0.value == $1.value
             }
+    }
+}
+
+extension CBTDictionary.Node: Sendable where Key: Sendable, Value: Sendable {}
+extension CBTDictionary: Sendable where Key: Sendable, Value: Sendable {}
+
+extension CBTDictionary: CustomReflectable {
+    public var customMirror: Mirror {
+        Mirror(self, unlabeledChildren: self.map { (key: $0.key, value: $0.value) },
+               displayStyle: .dictionary)
     }
 }
 
