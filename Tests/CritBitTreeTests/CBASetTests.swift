@@ -124,6 +124,62 @@ import Testing
     #expect(Array(s.insertionOrder()) == ["date"])
 }
 
+@Test func cbasetAdaptiveWidths() async throws {
+    // pointers widen with size while short keys keep 8-bit critbits
+    var s = CBASet<Int>()
+    #expect(s.nodes.critbitBytes == 1 && s.nodes.pointerBytes == 1)
+    for i in 0..<100 { s.insert(i) }
+    #expect(s.nodes.pointerBytes == 1)          // ≤127 fits Int8
+    for i in 100..<1000 { s.insert(i) }
+    #expect(s.nodes.pointerBytes == 2)          // Int8 → Int16
+    #expect(s.nodes.critbitBytes == 1)          // Int critbits < 64 forever
+    #expect(s.count == 1000 && s.contains(0) && s.contains(999))
+    #expect(Array(s) == Array(0..<1000))
+
+    // long keys widen critbits while few entries keep 8-bit pointers
+    var t = CBASet<String>()
+    let long = String(repeating: "x", count: 32)
+    t.insert(long + "a")
+    t.insert(long + "b")                        // critbit at byte 32: bit ≥ 256
+    #expect(t.nodes.critbitBytes == 2)          // Int8 → Int16, independently
+    #expect(t.nodes.pointerBytes == 1)          // 2 elements still fit Int8
+    #expect(t.contains(long + "a") && t.count == 2)
+
+    // once upgraded, widths persist (no downgrade), even across drain
+    for e in Array(s) { s.remove(e) }
+    #expect(s.isEmpty)
+    #expect(s.nodes.pointerBytes == 2)
+    s.insert(42)
+    #expect(s.contains(42))
+}
+
+@Test func cbasetPresetCapacity() async throws {
+    var s = CBASet<Int>()
+    s.capacity = 1000
+    #expect(s.capacity >= 1000)
+    #expect(s.nodes.pointerBytes == 2)          // preset for 1000 entries
+    #expect(s.nodes.critbitBytes == 1)          // critbits untouched
+    s.capacity = 10                             // never shrinks
+    #expect(s.nodes.pointerBytes == 2 && s.capacity >= 1000)
+    s.maxCritbit = 300                          // keys up to ~37 bytes
+    #expect(s.nodes.critbitBytes == 2)
+    #expect(s.maxCritbit == Int(Int16.max))
+    for i in 0..<1000 { s.insert(i) }
+    #expect(s.count == 1000 && Array(s) == Array(0..<1000))
+
+    // the sequence initializer presets from the argument's count
+    let t = CBASet(Array(0..<1000))
+    #expect(t.nodes.pointerBytes == 2)
+    #expect(t.count == 1000 && t.contains(999))
+
+    var d = CBADictionary<String, Int>()
+    d.capacity = 200
+    d.maxCritbit = 8 * 64
+    #expect(d.nodes.pointerBytes == 2 && d.nodes.critbitBytes == 2)
+    let e = CBADictionary(uniqueKeysWithValues: (0..<200).map { ("k\($0)", $0) })
+    #expect(e.nodes.pointerBytes == 2 && e.count == 200)
+}
+
 /// Randomized union-by-merge checks against Set and CBTSet, over
 /// varying overlap; also exercises merging sets that carry tombstones.
 @Test func cbasetUnionMerged() async throws {
