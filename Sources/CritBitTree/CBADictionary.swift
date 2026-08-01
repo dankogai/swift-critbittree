@@ -9,19 +9,18 @@
 ///
 /// Same semantics as ``CBTDictionary`` — sorted deterministic
 /// iteration, bitwise key identity — with ``CBASet``'s storage scheme:
-/// entries and branch nodes live in two contiguous arrays, removal
-/// tombstones the entry and unlinks its branch, and value semantics
-/// come from `Array`'s copy-on-write.
+/// entries live in one contiguous array and branches in adaptive
+/// ``CBANodes`` storage whose pointer and critbit widths start at
+/// 8 bits and widen independently as the dictionary grows or keys
+/// lengthen.  Removal tombstones the entry and unlinks its branch, and
+/// value semantics come from `Array`'s copy-on-write.
 public struct CBADictionary<Key: CritBitAvailable, Value> {
     public typealias Element = (key: Key, value: Value)
-    /// Tree pointers are encoded in `Int32`: `p >= 0` is an index into
-    /// `nodes`; `p < 0` is a leaf, the entry at `entries[~p]`.
-    /// The 32-bit packing keeps a node at 12 bytes — twice the walk
-    /// density per cache line of an `Int` triple — and caps capacity at
-    /// ~2 billion entries (enforced by trapping conversions).
+    /// Tree pointers: `p >= 0` is an index into `nodes`; `p < 0` is a
+    /// leaf, the entry at `entries[~p]`.
     var entries: [Element?] = []
-    var nodes: [(critbit: Int32, left: Int32, right: Int32)] = []
-    var root: Int32 = 0   // meaningless while count == 0
+    var nodes = CBANodes()
+    var root: Int = 0   // meaningless while count == 0
     public private(set) var count: Int = 0
     public init() {}
 }
@@ -30,55 +29,37 @@ extension CBADictionary {
     /// The entry index of the leaf reached by walking `key`'s bits.
     /// Only valid while the dictionary is non-empty.
     func nearestLeafIndex(to key: Key) -> Int {
-        nodes.withUnsafeBufferPointer { buf in
-            var p = root
-            while p >= 0 {
-                let node = buf[Int(p)]
-                p = key.critbit(at: Int(node.critbit)) ? node.right : node.left
-            }
-            return Int(~p)
-        }
+        nodes.nearestLeaf(key: key, root: root)
     }
     /// The leftmost leaf under `p`: the subtree's minimum entry.
-    func firstLeaf(under p: Int32) -> Element {
+    func firstLeaf(under p: Int) -> Element {
         var p = p
-        while p >= 0 { p = nodes[Int(p)].left }
-        return entries[Int(~p)]!
+        while p >= 0 { p = nodes.left(p) }
+        return entries[~p]!
     }
     /// Hangs a new branch with critbit `cb` just above the first node
     /// whose critbit exceeds `cb`, adopting `leaf` on `key`'s side.
-    private mutating func splice(_ leaf: Int32, at cb: Int, of key: Key) {
-        var parent: Int32 = -1
-        var side = false
-        var p = root
-        nodes.withUnsafeBufferPointer { buf in
-            while p >= 0, Int(buf[Int(p)].critbit) < cb {
-                parent = p
-                side = key.critbit(at: Int(buf[Int(p)].critbit))
-                p = side ? buf[Int(p)].right : buf[Int(p)].left
-            }
-        }
-        let branch = Int32(nodes.count)
-        nodes.append(key.critbit(at: cb)
-            ? (critbit: Int32(cb), left: p, right: leaf)
-            : (critbit: Int32(cb), left: leaf, right: p))
+    private mutating func splice(_ leaf: Int, at cb: Int, of key: Key) {
+        let (parent, side, below) = nodes.spliceWalk(key: key, root: root, bound: cb)
+        let branch = key.critbit(at: cb)
+            ? nodes.append(critbit: cb, left: below, right: leaf)
+            : nodes.append(critbit: cb, left: leaf, right: below)
         if parent < 0 { root = branch }
-        else if side { nodes[Int(parent)].right = branch }
-        else { nodes[Int(parent)].left = branch }
+        else if side { nodes.setRight(parent, to: branch) }
+        else { nodes.setLeft(parent, to: branch) }
     }
 }
 
 extension CBADictionary: Sequence {
     public struct Iterator: IteratorProtocol {
         let entries: [Element?]
-        let nodes: [(critbit: Int32, left: Int32, right: Int32)]
-        var stack: [Int32]
+        let nodes: CBANodes
+        var stack: [Int]
         public mutating func next() -> Element? {
             while let p = stack.popLast() {
-                guard p >= 0 else { return entries[Int(~p)]! }
-                let node = nodes[Int(p)]
-                stack.append(node.right)
-                stack.append(node.left)
+                guard p >= 0 else { return entries[~p]! }
+                stack.append(nodes.right(p))
+                stack.append(nodes.left(p))
             }
             return nil
         }
@@ -121,7 +102,7 @@ extension CBADictionary {
     public mutating func updateValue(_ value: Value, forKey key: Key) -> Value? {
         guard count > 0 else {
             entries.append((key, value))
-            root = ~Int32(entries.count - 1)
+            root = ~(entries.count - 1)
             count = 1
             return nil
         }
@@ -132,40 +113,27 @@ extension CBADictionary {
             return nearest.value
         }
         entries.append((key, value))
-        splice(~Int32(entries.count - 1), at: cb, of: key)
+        splice(~(entries.count - 1), at: cb, of: key)
         count += 1
         return nil
     }
     @discardableResult
     public mutating func removeValue(forKey key: Key) -> Value? {
         guard count > 0 else { return nil }
-        // walk to the leaf remembering the two links above it
-        var grand: Int32 = -1
-        var grandSide = false
-        var parent: Int32 = -1
-        var parentSide = false
-        var p = root
-        nodes.withUnsafeBufferPointer { buf in
-            while p >= 0 {
-                (grand, grandSide) = (parent, parentSide)
-                parent = p
-                parentSide = key.critbit(at: Int(buf[Int(p)].critbit))
-                p = parentSide ? buf[Int(p)].right : buf[Int(p)].left
-            }
-        }
-        guard let found = entries[Int(~p)], Key.critbitAt(found.key, key) == nil else {
+        let w = nodes.removeWalk(key: key, root: root)
+        guard let found = entries[w.element], Key.critbitAt(found.key, key) == nil else {
             return nil
         }
-        entries[Int(~p)] = nil  // tombstone; the branch above becomes unreachable
+        entries[w.element] = nil    // tombstone; the branch above becomes unreachable
         count -= 1
-        if count == 0 {         // reclaim tombstones wholesale
+        if count == 0 {             // reclaim tombstones wholesale
             entries.removeAll(keepingCapacity: true)
             nodes.removeAll(keepingCapacity: true)
         } else {
-            let sibling = parentSide ? nodes[Int(parent)].left : nodes[Int(parent)].right
-            if grand < 0 { root = sibling }
-            else if grandSide { nodes[Int(grand)].right = sibling }
-            else { nodes[Int(grand)].left = sibling }
+            let sibling = w.parentSide ? nodes.left(w.parent) : nodes.right(w.parent)
+            if w.grand < 0 { root = sibling }
+            else if w.grandSide { nodes.setRight(w.grand, to: sibling) }
+            else { nodes.setLeft(w.grand, to: sibling) }
         }
         return found.value
     }
@@ -175,8 +143,30 @@ extension CBADictionary {
         count = 0
     }
 
+    /// The number of entries the dictionary can hold without
+    /// reallocating.  Setting it reserves storage *and* presets the
+    /// adaptive pointer width for that many entries, so a dictionary
+    /// whose size is known in advance skips the intermediate width
+    /// upgrades.  Storage never shrinks.
+    public var capacity: Int {
+        get { entries.capacity }
+        set {
+            entries.reserveCapacity(newValue)
+            nodes.preset(capacity: newValue)
+        }
+    }
+    /// The largest critical-bit position representable without another
+    /// width upgrade.  Setting it presets the critbit width when the
+    /// longest key is known in advance — e.g. `maxCritbit = 8 * bytes`
+    /// for string keys of at most `bytes` UTF-8 bytes.  Never shrinks.
+    public var maxCritbit: Int {
+        get { nodes.critbitMax }
+        set { nodes.preset(maxCritbit: newValue) }
+    }
+
     public init<S: Sequence>(uniqueKeysWithValues keysAndValues: S) where S.Element == (Key, Value) {
         self.init()
+        capacity = keysAndValues.underestimatedCount
         for (k, v) in keysAndValues {
             precondition(updateValue(v, forKey: k) == nil,
                          "Sequence contains duplicate keys")
@@ -186,6 +176,7 @@ extension CBADictionary {
         _ keysAndValues: S, uniquingKeysWith combine: (Value, Value) throws -> Value
     ) rethrows where S.Element == (Key, Value) {
         self.init()
+        capacity = keysAndValues.underestimatedCount
         try merge(keysAndValues, uniquingKeysWith: combine)
     }
 
@@ -221,7 +212,7 @@ extension CBADictionary {
     }
 
     /// Transforms every value; the flat layout makes this a plain array
-    /// map that reuses the node array as-is.
+    /// map that reuses the node storage as-is.
     public func mapValues<T>(_ transform: (Value) throws -> T) rethrows -> CBADictionary<Key, T> {
         var result = CBADictionary<Key, T>()
         result.entries = try entries.map { entry in
@@ -258,9 +249,8 @@ extension CBADictionary where Key: StringProtocol {
         }
         let prefixBits = prefix.critbitWidth
         var p = root
-        while p >= 0, Int(nodes[Int(p)].critbit) < prefixBits {
-            let node = nodes[Int(p)]
-            p = prefix.critbit(at: Int(node.critbit)) ? node.right : node.left
+        while p >= 0, nodes.critbit(p) < prefixBits {
+            p = prefix.critbit(at: nodes.critbit(p)) ? nodes.right(p) : nodes.left(p)
         }
         if let cb = Key.critbitAt(firstLeaf(under: p).key, prefix), cb < prefixBits {
             return CBADictionary()
@@ -272,16 +262,14 @@ extension CBADictionary where Key: StringProtocol {
     }
     /// Compacts the subtree at `p` into `result`'s arrays, returning the
     /// encoded pointer of the copy.
-    private func copySubtree(_ p: Int32, into result: inout CBADictionary) -> Int32 {
+    private func copySubtree(_ p: Int, into result: inout CBADictionary) -> Int {
         guard p >= 0 else {
-            result.entries.append(entries[Int(~p)]!)
-            return ~Int32(result.entries.count - 1)
+            result.entries.append(entries[~p]!)
+            return ~(result.entries.count - 1)
         }
-        let node = nodes[Int(p)]
-        let left = copySubtree(node.left, into: &result)
-        let right = copySubtree(node.right, into: &result)
-        result.nodes.append((critbit: node.critbit, left: left, right: right))
-        return Int32(result.nodes.count - 1)
+        let left = copySubtree(nodes.left(p), into: &result)
+        let right = copySubtree(nodes.right(p), into: &result)
+        return result.nodes.append(critbit: nodes.critbit(p), left: left, right: right)
     }
 }
 
