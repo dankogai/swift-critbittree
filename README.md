@@ -42,14 +42,14 @@ This package implements the tree as a persistent (path-copying) data structure, 
 
 ### Types
 
-| Type | Analogue of | Conforms to |
-|------|-------------|-------------|
-| `CBTSet<Element>` | `Set` | `SetAlgebra`, `Sequence`, `Hashable`*, `Codable`* |
-| `CBTDictionary<Key, Value>` | `Dictionary` | `Sequence`, `ExpressibleByDictionaryLiteral`, `Equatable`*, `Hashable`*, `Codable`* |
-| `CBASet<Element>` | `Set` | same as `CBTSet` |
-| `CBADictionary<Key, Value>` | `Dictionary` | same as `CBTDictionary` |
+| Type | Analogue of |
+|------|-------------|
+| `CBTSet<Element>` / `CBASet<Element>` | `Set` |
+| `CBTDictionary<Key, Value>` / `CBADictionary<Key, Value>` | `Dictionary` |
 
-\* conditionally, like their standard-library counterparts.
+All four conform to **all protocols of their built-in analogues except** the Objective-C/Foundation bridging machinery (`CVarArg`, `_ObjectiveCBridgeable`, custom `AnyHashable` representations), which only applies to types bridged to `NSSet`/`NSDictionary`.  That is: `Sequence`, `Collection`, `SetAlgebra` or `ExpressibleByDictionaryLiteral`, `Equatable`, `Hashable`*, `Encodable`*/`Decodable`*, `Sendable`*, `CustomReflectable`, `CustomStringConvertible`, and `CustomDebugStringConvertible` (* conditionally, like the built-ins).
+
+The method-level API matches too: `firstIndex(of:)` / `index(forKey:)` in O(k), `remove(at:)`, `popFirst()`, `Set`-style `filter` returning `Self`, `Keys`/`Values` dictionary views (`values` supports in-place mutation), `init(minimumCapacity:)`, `reserveCapacity(_:)`, and `Dictionary(grouping:by:)`.
 
 The `CBT` types store the tree as individually allocated nodes; mutations copy only the path from root to leaf, so copies share almost all structure — and `prefix(_:)` can return a view that shares its subtree outright.  The `CBA` types store the same tree in two flat arrays (branches as `(critbit, left, right)` index triples, elements alongside), so an n-element container owns two array buffers instead of 2n − 1 heap nodes: substantially faster in practice (roughly 4× on insertion and iteration, more on removal), at the cost of whole-array copy-on-write when a shared copy mutates, and tombstones left behind by removals until the container empties.  Same semantics, same API — pick `CBA` for speed, `CBT` for cheap structural sharing.  The append-only storage gives the `CBA` types one extra ability: `insertionOrder()`, a lazy view of the elements in insertion order (updates keep an element's position; remove-then-insert moves it to the end).  See [Benchmark.md](Benchmark.md) for measurements against the built-in `Set` and `Dictionary`.
 

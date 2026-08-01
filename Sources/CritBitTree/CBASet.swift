@@ -138,6 +138,111 @@ extension CBASet: Sequence {
     public var underestimatedCount: Int { count }
 }
 
+extension CBASet: Collection {
+    /// A position: the element's storage index and value plus the
+    /// traversal stack poised after it.  Indices compare by their
+    /// elements' bit order — O(k), no stored ordinal — so an index can
+    /// be built directly for a key.
+    public struct Index: Comparable {
+        var stack: [Int]
+        var entry: Int          // element storage index; -1 past the end
+        var element: Element?   // nil marks endIndex, which sorts greatest
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs.element, rhs.element) {
+            case (nil, nil): return true
+            case (let a?, let b?): return Element.critbitAt(a, b) == nil
+            default: return false
+            }
+        }
+        public static func < (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs.element, rhs.element) {
+            case (nil, _): return false
+            case (_?, nil): return true
+            case (let a?, let b?):
+                guard let cb = Element.critbitAt(a, b) else { return false }
+                return b.critbit(at: cb)    // a clear, b set ⇒ a < b
+            }
+        }
+    }
+    /// Descends to the next leaf, leaving the stack poised after it.
+    private func settle(_ stack: inout [Int]) -> Int {
+        while let p = stack.popLast() {
+            guard p >= 0 else { return ~p }
+            stack.append(nodes.right(p))
+            stack.append(nodes.left(p))
+        }
+        return -1
+    }
+    private func makeIndex(_ stack: [Int], _ entry: Int) -> Index {
+        Index(stack: stack, entry: entry, element: entry >= 0 ? elements[entry] : nil)
+    }
+    public var startIndex: Index {
+        var stack = count > 0 ? [root] : []
+        let entry = settle(&stack)
+        return makeIndex(stack, entry)
+    }
+    public var endIndex: Index { Index(stack: [], entry: -1, element: nil) }
+    public subscript(position: Index) -> Element { elements[position.entry]! }
+    public func index(after i: Index) -> Index {
+        var stack = i.stack
+        let entry = settle(&stack)
+        return makeIndex(stack, entry)
+    }
+    /// The position of `member`, built by a single O(k) walk — pushing
+    /// the right subtree whenever the walk goes left, so the resulting
+    /// index iterates onward correctly.
+    public func firstIndex(of member: Element) -> Index? {
+        guard count > 0 else { return nil }
+        var stack: [Int] = []
+        var p = root
+        while p >= 0 {
+            if member.critbit(at: nodes.critbit(p)) {
+                p = nodes.right(p)
+            } else {
+                stack.append(nodes.right(p))
+                p = nodes.left(p)
+            }
+        }
+        let entry = ~p
+        guard let found = elements[entry], Element.critbitAt(found, member) == nil else {
+            return nil
+        }
+        return Index(stack: stack, entry: entry, element: found)
+    }
+}
+
+extension CBASet {
+    /// Removes and returns the element at `position`.
+    @discardableResult
+    public mutating func remove(at position: Index) -> Element {
+        remove(position.element!)!
+    }
+    /// Removes and returns the minimum element, or `nil` if empty.
+    public mutating func popFirst() -> Element? {
+        guard let first else { return nil }
+        return remove(first)
+    }
+    /// Removes and returns the minimum element; the set must not be empty.
+    @discardableResult
+    public mutating func removeFirst() -> Element {
+        remove(first!)!
+    }
+    /// Returns a set with the elements that satisfy `isIncluded`,
+    /// like `Set.filter`.
+    public func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> Self {
+        var result = Self()
+        for e in self where try isIncluded(e) { result.insert(e) }
+        return result
+    }
+    public init(minimumCapacity: Int) {
+        self.init()
+        capacity = minimumCapacity
+    }
+    public mutating func reserveCapacity(_ minimumCapacity: Int) {
+        capacity = minimumCapacity
+    }
+}
+
 extension CBASet: SetAlgebra {
     public var isEmpty: Bool { count == 0 }
     /// The minimum element (in bit-lexicographic order), or `nil` if empty.
@@ -327,6 +432,14 @@ extension CBASet {
     /// the last member resets the storage, so the order restarts.
     public func insertionOrder() -> some Sequence<Element> {
         elements.lazy.compactMap { $0 }
+    }
+}
+
+extension CBASet: Sendable where Element: Sendable {}
+
+extension CBASet: CustomReflectable {
+    public var customMirror: Mirror {
+        Mirror(self, unlabeledChildren: Array(self), displayStyle: .set)
     }
 }
 
