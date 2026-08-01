@@ -157,6 +157,36 @@ import Testing
     #expect(Set(cbt) == mirror)
 }
 
+/// Randomized union-by-merge checks against Set, over varying overlap.
+@Test func cbtsetUnionMerged() async throws {
+    var state: UInt64 = 0xABCD_EF01_2345_6789
+    func rand() -> UInt64 {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return state >> 33
+    }
+    for trial in 0..<30 {
+        let width = UInt64(1) << (trial % 11 + 2)    // varies the overlap
+        var a = CBTSet<UInt64>(), b = CBTSet<UInt64>()
+        var ma = Set<UInt64>(), mb = Set<UInt64>()
+        for _ in 0..<(trial * 7 % 100) { let v = rand() % width; a.insert(v); ma.insert(v) }
+        for _ in 0..<(trial * 11 % 100) { let v = rand() % width; b.insert(v); mb.insert(v) }
+        let u = a.union(b)
+        #expect(u.count == ma.union(mb).count, "trial \(trial)")
+        #expect(Array(u) == ma.union(mb).sorted(), "trial \(trial)")
+        // the merged tree must remain fully operational
+        var v = u
+        for e in ma { #expect(v.remove(e) == e) }
+        #expect(v.count == mb.subtracting(ma).count)
+        // operands untouched, empty/self edge cases
+        #expect(Array(a) == ma.sorted() && Array(b) == mb.sorted())
+        #expect(a.union(CBTSet()) == a && CBTSet().union(a) == a)
+        #expect(a.union(a) == a)
+    }
+    let words: CBTSet<String> = ["app", "apple", "banana"]
+    let more: CBTSet<String> = ["apple", "band", "cherry", ""]
+    #expect(Array(words.union(more)) == ["", "app", "apple", "banana", "band", "cherry"])
+}
+
 /// Randomized ops on CBTSet<UInt8> mirrored against Set<UInt8>.
 /// The narrow element type forces plenty of collisions, exercising both
 /// the "already present" and deep-removal paths.  The generator is a

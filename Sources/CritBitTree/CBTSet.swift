@@ -104,6 +104,61 @@ extension CBTSet.Node {
     }
 }
 
+extension CBTSet.Node {
+    /// The branch's critbit, or `Int.max` for a leaf (a leaf "branches"
+    /// past every bit).
+    var critbitOrMax: Int {
+        switch self {
+        case .leaf: return Int.max
+        case .branch(let c, _, _): return c
+        }
+    }
+    /// Merges two valid crit-bit trees into one, preferring `a`'s
+    /// element on bitwise collisions (which `dup` counts).
+    ///
+    /// `la`/`lb` are the trees' leftmost leaves, standing in for their
+    /// prefixes: every leaf under a node agrees on all bits before the
+    /// node's critbit.  Where the trees' key ranges are disjoint, whole
+    /// subtrees are linked in as-is — no recursion, full sharing.
+    static func merged(
+        _ a: Self, _ la: Element, _ b: Self, _ lb: Element, _ dup: inout Int
+    ) -> Self {
+        let ca = a.critbitOrMax
+        let cb = b.critbitOrMax
+        let d = Element.critbitAt(la, lb) ?? Int.max
+        if d == .max, ca == .max, cb == .max {
+            // two bitwise-equal leaves: collision, keep a's
+            dup += 1
+            return a
+        }
+        if d < ca, d < cb {
+            // the trees diverge before either branches, so every a-leaf
+            // first differs from every b-leaf at d: link, don't recurse
+            return la.critbit(at: d) ? .branch(d, b, a) : .branch(d, a, b)
+        }
+        if ca == cb, case .branch(_, let al, let ar) = a,
+                     case .branch(_, let bl, let br) = b {
+            // same prefix, same branch point: merge sides pairwise
+            return .branch(ca,
+                merged(al, la, bl, lb, &dup),
+                merged(ar, ar.firstLeaf, br, br.firstLeaf, &dup))
+        }
+        if ca < cb, case .branch(_, let al, let ar) = a {
+            // b's whole range fits on one side of a's branch
+            return lb.critbit(at: ca)
+                ? .branch(ca, al, merged(ar, ar.firstLeaf, b, lb, &dup))
+                : .branch(ca, merged(al, la, b, lb, &dup), ar)
+        }
+        guard case .branch(_, let bl, let br) = b else {
+            fatalError("unreachable: at least one side must be a branch")
+        }
+        // a's whole range fits on one side of b's branch
+        return la.critbit(at: cb)
+            ? .branch(cb, bl, merged(a, la, br, br.firstLeaf, &dup))
+            : .branch(cb, merged(a, la, bl, lb, &dup), br)
+    }
+}
+
 extension CBTSet where Element: StringProtocol {
     /// Returns the subset of elements that begin with `prefix`.
     ///
@@ -212,8 +267,20 @@ extension CBTSet: SetAlgebra {
         result.formUnion(other)
         return result
     }
+    /// Union by tree merge: O(k) where the operands' key ranges are
+    /// disjoint (whole subtrees are shared, not copied), degrading
+    /// gracefully toward O(n + m) as they interleave — far cheaper than
+    /// inserting `other`'s elements one by one.  Existing members win
+    /// collisions, as with `Set`.
     public mutating func formUnion(_ other: Self) {
-        for e in other { insert(e) }
+        guard let mine = root else {
+            self = other
+            return
+        }
+        guard let theirs = other.root else { return }
+        var dup = 0
+        root = .merged(mine, mine.firstLeaf, theirs, theirs.firstLeaf, &dup)
+        count += other.count - dup
     }
     public func intersection(_ other: Self) -> Self {
         var result = Self()

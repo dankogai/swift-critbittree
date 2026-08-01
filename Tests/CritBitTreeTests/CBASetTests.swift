@@ -124,6 +124,41 @@ import Testing
     #expect(Array(s.insertionOrder()) == ["date"])
 }
 
+/// Randomized union-by-merge checks against Set and CBTSet, over
+/// varying overlap; also exercises merging sets that carry tombstones.
+@Test func cbasetUnionMerged() async throws {
+    var state: UInt64 = 0x1357_9BDF_0246_8ACE
+    func rand() -> UInt64 {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return state >> 33
+    }
+    for trial in 0..<30 {
+        let width = UInt64(1) << (trial % 11 + 2)
+        var a = CBASet<UInt64>(), b = CBASet<UInt64>()
+        var ma = Set<UInt64>(), mb = Set<UInt64>()
+        for _ in 0..<(trial * 7 % 100) { let v = rand() % width; a.insert(v); ma.insert(v) }
+        for _ in 0..<(trial * 11 % 100) { let v = rand() % width; b.insert(v); mb.insert(v) }
+        // introduce tombstones into both operands
+        for _ in 0..<(trial % 5) {
+            let v = rand() % width
+            a.remove(v); ma.remove(v)
+            b.remove(v); mb.remove(v)
+        }
+        let u = a.union(b)
+        #expect(u.count == ma.union(mb).count, "trial \(trial)")
+        #expect(Array(u) == ma.union(mb).sorted(), "trial \(trial)")
+        var v = u
+        for e in ma { #expect(v.remove(e) == e) }
+        #expect(v.count == mb.subtracting(ma).count)
+        #expect(Array(a) == ma.sorted() && Array(b) == mb.sorted())
+        #expect(a.union(CBASet()) == a && CBASet().union(a) == a)
+        #expect(a.union(a) == a)
+    }
+    let words: CBASet<String> = ["app", "apple", "banana"]
+    let more: CBASet<String> = ["apple", "band", "cherry", ""]
+    #expect(Array(words.union(more)) == ["", "app", "apple", "banana", "band", "cherry"])
+}
+
 /// Randomized ops applied in lockstep to CBASet and CBTSet: the two
 /// implementations must agree exactly.  Fixed-seed LCG, narrow element
 /// type for collisions and deep removals.

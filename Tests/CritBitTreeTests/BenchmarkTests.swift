@@ -24,6 +24,7 @@ private protocol BenchSet: Sequence {
     func contains(_ member: Element) -> Bool
     @discardableResult
     mutating func remove(_ member: Element) -> Element?
+    func union(_ other: Self) -> Self
 }
 extension Set: BenchSet {}
 extension TreeSet: BenchSet {}
@@ -89,6 +90,10 @@ func benchmark() async throws {
             check += c
         })
         results.append(best { var t = s; for v in data { t.remove(v) }; check += t.underestimatedCount })
+        let half = data.count / 2
+        var u1 = make(); for v in data[..<half] { u1.insert(v) }
+        var u2 = make(); for v in data[half...] { u2.insert(v) }
+        results.append(best { check += u1.union(u2).underestimatedCount })
         return results
     }
 
@@ -147,7 +152,7 @@ func benchmark() async throws {
         print("")
     }
 
-    let setOps = ["insert", "contains", "iterate", "iterate sorted", "remove"]
+    let setOps = ["insert", "contains", "iterate", "iterate sorted", "remove", "union"]
     let dictOps = ["insert", "lookup", "iterate", "remove"]
 
     table("Set — UInt64 elements", ops: setOps,
