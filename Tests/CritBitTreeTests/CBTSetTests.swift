@@ -75,8 +75,8 @@ import Testing
     let s: CBTSet<Int> = [-2, 1, -1, 0]
     #expect(s.count == 4)
     #expect(s.contains(-2) && s.contains(1))
-    // bit-pattern order: non-negatives first, then negatives
-    #expect(Array(s) == [0, 1, -2, -1])
+    // numeric order: the sign bit is stored flipped (excess encoding)
+    #expect(Array(s) == [-2, -1, 0, 1])
 }
 
 @Test func cbtsetPrefix() async throws {

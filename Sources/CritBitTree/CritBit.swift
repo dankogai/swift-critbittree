@@ -52,9 +52,9 @@ extension Substring : CritBitAvailable {}
 
 extension CritBitAvailable where Self: FixedWidthInteger {
     /// The critical bit is the first differing bit of the two's-complement
-    /// representations, MSB-first — for signed types bit 0 is the sign bit.
-    /// (`FixedWidthInteger` rather than `BinaryInteger`: an MSB-relative
-    /// position is only well-defined when the type has a fixed bit width.)
+    /// representations, MSB-first.  (`FixedWidthInteger` rather than
+    /// `BinaryInteger`: an MSB-relative position is only well-defined
+    /// when the type has a fixed bit width.)
     public static func critbitAt(_ lhs: Self, _ rhs: Self) -> Int? {
         let diff = lhs ^ rhs
         return diff == 0 ? nil : diff.leadingZeroBitCount
@@ -67,6 +67,60 @@ extension CritBitAvailable where Self: FixedWidthInteger {
     }
     public var critbitWidth: Int { Self.bitWidth }
 }
+
+extension CritBitAvailable where Self: FixedWidthInteger & SignedInteger {
+    /// Signed integers store their sign bit *flipped* (the excess
+    /// encoding), so that bit-lexicographic order equals numeric order —
+    /// negatives first, matching the floating-point mapping.  Only this
+    /// bit test needs overriding: `critbitAt` compares by xor, where
+    /// flipping the same bit in both operands cancels.  The raw
+    /// bit-pattern order, should it ever be wanted, is just
+    /// `filter { $0 >= 0 } + filter { $0 < 0 }`.
+    public func critbit(at position: Int) -> Bool {
+        guard position < Self.bitWidth else { return false }
+        return ((self ^ Self.min) >> (Self.bitWidth - 1 - position)) & 1 != 0
+    }
+}
+
+extension CritBitAvailable where Self: BinaryFloatingPoint, Self.RawSignificand: FixedWidthInteger {
+    /// The number of IEEE-754 interchange bits: sign, exponent, significand.
+    private static var patternWidth: Int { 1 + exponentBitCount + significandBitCount }
+    /// Left padding when `RawSignificand` is wider than the pattern.
+    private static var patternOffset: Int { RawSignificand.bitWidth - patternWidth }
+    /// The value's IEEE-754 bits remapped so that unsigned comparison
+    /// matches numeric order (the classic radix-sort transform, giving
+    /// IEEE `totalOrder`): a negative value has all bits flipped, any
+    /// other just the sign bit.  In-order traversal therefore yields
+    /// true numeric order — `-inf` … negatives … `-0.0` < `+0.0` …
+    /// positives … `+inf`, with NaNs at the extremes ordered by payload.
+    /// Identity is bitwise, as everywhere in this library: `-0.0` and
+    /// `+0.0` are distinct members, and NaN is bitwise equal to itself —
+    /// so, unlike `Set<Double>`, a container can hold NaN and find it.
+    private var critbitPattern: RawSignificand {
+        let signBit: RawSignificand = 1 << (Self.patternWidth - 1)
+        var bits = (RawSignificand(exponentBitPattern) << Self.significandBitCount)
+                 | significandBitPattern
+        guard sign == .minus else { return bits | signBit }
+        bits |= signBit
+        return ~bits & (~RawSignificand(0) >> Self.patternOffset)
+    }
+    public static func critbitAt(_ lhs: Self, _ rhs: Self) -> Int? {
+        let diff = lhs.critbitPattern ^ rhs.critbitPattern
+        return diff == 0 ? nil : diff.leadingZeroBitCount - patternOffset
+    }
+    public func critbit(at position: Int) -> Bool {
+        guard position < Self.patternWidth else { return false }
+        return (critbitPattern >> (Self.patternWidth - 1 - position)) & 1 != 0
+    }
+    public var critbitWidth: Int { Self.patternWidth }
+}
+
+extension Float  : CritBitAvailable {}
+extension Double : CritBitAvailable {}
+#if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64))
+@available(macOS 11.0, iOS 14.0, watchOS 7.0, tvOS 14.0, *)
+extension Float16 : CritBitAvailable {}
+#endif
 
 /// An array of `CritBitAvailable` elements is itself `CritBitAvailable`
 /// (recursively — `[[Int]]` works too).

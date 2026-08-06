@@ -41,9 +41,9 @@ words.prefix("ba").count
 words.prefix("z").isEmpty
 
 //: ## Beyond strings
-//: Integers order by bit pattern (unsigned order — negatives follow non-negatives), and arrays of conforming elements are elements too, in shortlex order:
+//: Integers — signed or not — order numerically, and arrays of conforming elements are elements too, in shortlex order:
 let ints: CBTSet<Int> = [42, -1, 7, 0]
-Array(ints)
+Array(ints)                         // [-1, 0, 7, 42]
 let lists: CBTSet<[Int]> = [[1, 2], [1], [2], [1, 2, 0]]
 Array(lists)                        // shorter arrays first; [1, 2, 0] ≠ [1, 2]
 
