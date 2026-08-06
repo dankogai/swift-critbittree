@@ -10,10 +10,10 @@
 /// `CBTSet` offers the same API as `Set` via `SetAlgebra` and `Sequence`,
 /// with two behavioral differences:
 ///
-/// - Iteration order is deterministic: elements come out in ascending
-///   bit-lexicographic order (sorted order for strings and unsigned
-///   integers; for signed integers, negative values follow non-negative
-///   ones because bit 0 is the sign bit).
+/// - Iteration order is deterministic and sorted: strings by UTF-8
+///   byte order, integers and floating-point values numerically
+///   (signed integers store their sign bit flipped, floats use the
+///   IEEE `totalOrder` mapping, so negatives come first as expected).
 /// - Member identity is bitwise — two elements are the same member iff
 ///   `Element.critbitAt` finds no differing bit.  For `String` this is
 ///   UTF-8 byte equality, which is finer-grained than `==` (canonically

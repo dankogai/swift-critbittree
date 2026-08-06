@@ -66,7 +66,7 @@ public protocol CritBitAvailable: Equatable {
 }
 ```
 
-Conformances are provided for `String`, `Substring`, all ten standard fixed-width integer types, and — conditionally and recursively — `Array` of any conforming element, so `CBTSet<[String]>` or `CBTDictionary<[UInt8], Value>` just work.  Arrays are encoded with a leading element count, so they order *shortlex* (shorter arrays first) and `[1, 2]`, `[1, 2, 0]`, and `["1", "2"]` vs `["12"]` are all distinct keys.  Default implementations cover any `StringProtocol` or `FixedWidthInteger` type, so conforming another such type is one line:
+Conformances are provided for `String`, `Substring`, all ten standard fixed-width integer types, the binary floating-point types (`Float`, `Double`, and `Float16` where available — their bits are remapped so iteration follows true numeric order, IEEE `totalOrder`: `-inf` … `-0.0` < `+0.0` … `+inf`, and NaN is a first-class member under bitwise identity, which `Set<Double>` cannot offer), and — conditionally and recursively — `Array` of any conforming element, so `CBTSet<[String]>` or `CBTDictionary<[UInt8], Value>` just work.  Arrays are encoded with a leading element count, so they order *shortlex* (shorter arrays first) and `[1, 2]`, `[1, 2, 0]`, and `["1", "2"]` vs `["12"]` are all distinct keys.  Default implementations cover any `StringProtocol` or `FixedWidthInteger` type, so conforming another such type is one line:
 
 ```swift
 extension UInt128: CritBitAvailable {}
@@ -88,7 +88,7 @@ d.prefix("app")         // ["app": 1, "apple": 2]
 
 Both are inherent to the data structure and can be a feature:
 
-- Iteration order is deterministic: ascending bit-lexicographic order.  For strings this is UTF-8 byte order; for unsigned integers, numeric order; for signed integers, negative values follow non-negative ones (bit 0 is the sign bit).
+- Iteration order is deterministic and sorted: UTF-8 byte order for strings, true numeric order for integers and floating-point values (signed integers store their sign bit flipped — the excess encoding — and floats use the IEEE `totalOrder` mapping, so negatives come first as expected; the raw bit-pattern order, should it ever be wanted, is just `ints.filter { $0 >= 0 } + ints.filter { $0 < 0 }`).
 - Identity is bitwise: two `String` keys are the same key iff their UTF-8 bytes are equal, so canonically equivalent but differently composed strings (e.g. precomposed vs. decomposed `"é"`) are distinct.  Relatedly, strings containing `U+0000` are not distinguishable from their truncations — the same limitation as the C original's NUL-terminated keys.
 
 ## Usage
