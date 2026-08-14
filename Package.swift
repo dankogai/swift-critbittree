@@ -13,6 +13,12 @@ let benchmark = ProcessInfo.processInfo.environment["BENCHMARK"] != nil
 
 let package = Package(
     name: "CritBitTree",
+    // the oldest OS versions whose runtime supports opaque result types
+    // (`some Sequence`, used by `insertionOrder()`); Linux and other
+    // non-Darwin platforms are unaffected by this list
+    platforms: [
+        .macOS(.v10_15), .iOS(.v13), .tvOS(.v13), .watchOS(.v6),
+    ],
     products: [
         // Products define the executables and libraries a package produces, making them visible to other packages.
         .library(
